@@ -1,0 +1,15 @@
+.venv
+__pycache__
+*.pyc
+*.pyo
+
+scratch
+scraped_data
+
+maigret_standalone.exe
+*.zip
+
+.git
+.env
+.flaskenv
+Thumbs.db

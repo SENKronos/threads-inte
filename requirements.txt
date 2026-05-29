@@ -1,0 +1,37 @@
+# Threads Inte - Dependencies
+# Core
+requests>=2.31.0
+beautifulsoup4>=4.12.0
+lxml>=5.0.0
+html5lib>=1.1
+
+# Browser automation (for JS-rendered pages)
+playwright>=1.40.0
+
+# Data processing
+pandas>=2.1.0
+openpyxl>=3.1.0
+
+# CLI & Display
+rich>=13.7.0
+click>=8.1.0
+
+# Rate limiting & utilities
+ratelimit>=2.2.1
+fake-useragent>=1.4.0
+tldextract>=5.1.0
+
+# URL handling
+urllib3>=2.1.0
+
+# Regex & text processing
+regex>=2023.12.25
+price-parser>=0.3.4
+
+# GUI Web Server
+flask>=3.0.0
+gunicorn>=23.0.0
+
+# Vendored OSINT engines used by the fusion runner
+./maigret-0.6.1/maigret-0.6.1
+./sherlock-0.16.0/sherlock-0.16.0

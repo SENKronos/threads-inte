@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Threads Inte</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+    <div class="ambient-scene" aria-hidden="true">
+        <span></span>
+        <span></span>
+        <span></span>
+    </div>
+    <div class="cinematic-overlay" aria-hidden="true">
+        <div class="scan-beam"></div>
+        <div class="lab-grid"></div>
+    </div>
+    <div class="app-shell">
+        <header class="topbar">
+            <div class="brand">
+                <div class="brand-mark" aria-hidden="true">TI</div>
+                <div>
+                    <h1>Threads Inte</h1>
+                    <p>Cyber lab operational console</p>
+                </div>
+            </div>
+            <div class="topbar-metrics" aria-label="Session metrics">
+                <div class="top-metric">
+                    <span id="metricSources">0</span>
+                    <label><i data-lucide="radar"></i> <span id="metricSourcesLabel">Sources</span></label>
+                </div>
+                <div class="top-metric">
+                    <span id="metricProducts">0</span>
+                    <label><i data-lucide="package-check"></i> <span id="metricProductsLabel">Products</span></label>
+                </div>
+                <div class="top-metric">
+                    <span id="metricTrust">0%</span>
+                    <label><i data-lucide="shield-check"></i> <span id="metricTrustLabel">Trust</span></label>
+                </div>
+            </div>
+            <div class="topbar-tools">
+                <button id="clearAllBtn" class="btn btn-secondary clear-all-btn" type="button">
+                    <i data-lucide="rotate-ccw"></i>
+                    <span>Clear All</span>
+                </button>
+                <label class="theme-switcher">
+                    <span>Theme</span>
+                    <select id="themeSelect">
+                        <option value="aurora" selected>Aurora</option>
+                        <option value="graphite">Graphite</option>
+                        <option value="laboratory">Laboratory</option>
+                        <option value="commando">Commando</option>
+                    </select>
+                </label>
+            </div>
+        </header>
+
+        <nav class="mode-switch" aria-label="Intelligence modes">
+            <button id="productModeBtn" class="mode-button active" type="button">
+                <i data-lucide="package-search"></i>
+                <span>Product / Tool Intel</span>
+            </button>
+            <button id="osintModeBtn" class="mode-button" type="button">
+                <i data-lucide="fingerprint"></i>
+                <span>Identity OSINT</span>
+            </button>
+        </nav>
+
+        <section class="lab-ribbon" aria-label="Operational status">
+            <div><i data-lucide="satellite-dish"></i><span>Live Ops</span></div>
+            <div><i data-lucide="combine"></i><span>Fusion Ready</span></div>
+            <div><i data-lucide="boxes"></i><span>Market Grid</span></div>
+            <div><i data-lucide="vault"></i><span>Report Vault</span></div>
+        </section>
+
+        <main class="workspace">
+            <section id="productQuerySection" class="query-panel product-flow" aria-labelledby="queryTitle">
+                <div class="panel-heading">
+                    <div>
+                        <p class="eyebrow">Acquisition</p>
+                        <h2 id="queryTitle"><i data-lucide="search-code"></i> Product Query</h2>
+                    </div>
+                    <div class="run-state" id="runState">Idle</div>
+                </div>
+
+                <form class="search-form" id="searchForm">
+                    <label class="input-wrap">
+                        <span>Product name or model</span>
+                        <input type="text" id="searchInput" placeholder="BCC-THW-IEC01-ST-1Cx1.5mm2 50Meter BK" autocomplete="off">
+                    </label>
+                    <label class="compact-select region-select">
+                        <span>Region</span>
+                        <select id="regionSelect">
+                            <option value="GLOBAL" selected>Worldwide</option>
+                            <option value="MM">Myanmar</option>
+                            <option value="JP">Japan</option>
+                            <option value="CN">China</option>
+                            <option value="RU">Russia</option>
+                            <option value="TH">Thailand</option>
+                            <option value="SEA">Southeast Asia</option>
+                            <option value="EU">Europe</option>
+                            <option value="AMERICAS">Americas</option>
+                            <option value="MEA">Middle East & Africa</option>
+                            <option value="CUSTOM">Custom</option>
+                        </select>
+                    </label>
+                    <label class="input-wrap custom-region-input">
+                        <span>Custom country</span>
+                        <input type="text" id="customCountryInput" placeholder="Any country">
+                    </label>
+                    <label class="input-wrap currency-input">
+                        <span>Currency</span>
+                        <input type="text" id="currencyInput" placeholder="MMK, JPY, CNY">
+                    </label>
+                    <label class="compact-select">
+                        <span>Depth</span>
+                        <select id="maxResultsSelect">
+                            <option value="10">10</option>
+                            <option value="15" selected>15</option>
+                            <option value="25">25</option>
+                            <option value="30">30</option>
+                            <option value="45">45</option>
+                            <option value="60">60</option>
+                        </select>
+                    </label>
+                    <button id="searchBtn" class="btn btn-primary" type="submit">
+                        <i data-lucide="scan-search"></i>
+                        <span class="btn-text">Search</span>
+                        <span class="btn-loader" style="display:none"></span>
+                    </button>
+                </form>
+                <div id="searchStatus" class="status-bar" style="display:none"></div>
+            </section>
+
+            <section id="resultsSection" class="workspace-panel product-flow" style="display:none" aria-labelledby="sourcesTitle">
+                <div class="panel-heading">
+                    <div>
+                        <p class="eyebrow">Discovery</p>
+                        <h2 id="sourcesTitle"><i data-lucide="globe-2"></i> Discovered Sources</h2>
+                    </div>
+                    <div class="panel-actions">
+                        <button id="selectAllBtn" class="btn btn-secondary" type="button">Deselect All</button>
+                        <button id="scrapeBtn" class="btn btn-primary" type="button" disabled>
+                            <i data-lucide="zap"></i>
+                            <span class="btn-text">Scrape Selected</span>
+                            <span class="btn-loader" style="display:none"></span>
+                        </button>
+                    </div>
+                </div>
+                <div id="resultsList" class="results-list"></div>
+            </section>
+
+            <section id="progressSection" class="workspace-panel progress-panel product-flow" style="display:none" aria-labelledby="progressTitle">
+                <div class="panel-heading">
+                    <div>
+                        <p class="eyebrow">Runtime</p>
+                        <h2 id="progressTitle"><i data-lucide="activity"></i> Scrape Progress</h2>
+                    </div>
+                    <p id="progressText" class="progress-text">Initializing</p>
+                </div>
+                <div class="progress-bar-container" aria-label="Scrape progress">
+                    <div id="progressBar" class="progress-bar"></div>
+                </div>
+                <div id="progressLog" class="progress-log"></div>
+            </section>
+
+            <section id="productsSection" class="dashboard product-flow" style="display:none" aria-labelledby="productsTitle">
+                <div class="panel-heading dashboard-heading">
+                    <div>
+                        <p class="eyebrow">Verification</p>
+                        <h2 id="productsTitle"><i data-lucide="sparkles"></i> Extracted Products</h2>
+                    </div>
+                    <div class="export-actions">
+                        <button class="btn btn-secondary btn-export" data-format="json" type="button"><i data-lucide="braces"></i> JSON</button>
+                        <button class="btn btn-secondary btn-export" data-format="csv" type="button"><i data-lucide="table"></i> CSV</button>
+                        <button class="btn btn-secondary btn-export" data-format="xlsx" type="button"><i data-lucide="file-spreadsheet"></i> Excel</button>
+                    </div>
+                </div>
+
+                <div id="statsRow" class="stats-row"></div>
+                <div id="insightsGrid" class="insights-grid"></div>
+
+                <div class="dashboard-tools">
+                    <label class="input-wrap filter-wrap">
+                        <span>Filter</span>
+                        <input type="search" id="filterInput" placeholder="Domain, brand, product name">
+                    </label>
+                    <label class="compact-select">
+                        <span>Sort</span>
+                        <select id="sortSelect">
+                            <option value="trust">Trust</option>
+                            <option value="match">Match</option>
+                            <option value="quality">Quality</option>
+                            <option value="priceLow">Price Low</option>
+                            <option value="priceHigh">Price High</option>
+                        </select>
+                    </label>
+                    <label class="compact-select">
+                        <span>Lens</span>
+                        <select id="lensSelect">
+                            <option value="all">All Results</option>
+                            <option value="trusted">Trusted Only</option>
+                            <option value="warnings">Warnings</option>
+                            <option value="outliers">Price Outliers</option>
+                            <option value="duplicates">Duplicates</option>
+                        </select>
+                    </label>
+                </div>
+
+                <div id="productsGrid" class="products-grid"></div>
+
+                <div id="sourceHealthSection" class="detail-section" style="display:none">
+                    <div class="subhead">Source Health</div>
+                    <div id="sourceHealthList" class="source-health-list"></div>
+                </div>
+
+                <div class="table-wrapper">
+                    <div class="subhead">Complete Data Table</div>
+                    <table id="dataTable" class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Source</th>
+                                <th>Product Name</th>
+                                <th>Brand</th>
+                                <th>Price</th>
+                                <th>Availability</th>
+                                <th>Match</th>
+                                <th>Quality</th>
+                                <th>Warnings</th>
+                            </tr>
+                        </thead>
+                        <tbody id="dataTableBody"></tbody>
+                    </table>
+                </div>
+
+                <div id="reviewsSection" class="detail-section" style="display:none">
+                    <div class="subhead">Reviews And Sentiment</div>
+                    <div id="reviewsList" class="reviews-list"></div>
+                </div>
+
+                <div id="specsSection" class="detail-section" style="display:none">
+                    <div class="subhead">Technical Specifications</div>
+                    <div id="specsList" class="specs-list"></div>
+                </div>
+            </section>
+
+            <section id="osintSection" class="dashboard osint-console" style="display:none" aria-labelledby="osintTitle">
+                <div class="panel-heading dashboard-heading">
+                    <div>
+                        <p class="eyebrow">Cyber Research</p>
+                        <h2 id="osintTitle"><i data-lucide="fingerprint"></i> Identity OSINT</h2>
+                    </div>
+                    <div class="run-state" id="osintRunState">Idle</div>
+                </div>
+
+                <form id="osintForm" class="osint-form">
+                    <label class="input-wrap osint-user-field">
+                        <span>Usernames or handles</span>
+                        <input type="text" id="osintUsernames" placeholder="username, handle, alias" autocomplete="off">
+                    </label>
+                    <label class="compact-select">
+                        <span>Profile</span>
+                        <select id="osintProfile">
+                            <option value="quick">Quick</option>
+                            <option value="balanced" selected>Balanced</option>
+                            <option value="deep">Deep</option>
+                        </select>
+                    </label>
+                    <div class="engine-toggle-group" aria-label="OSINT engines">
+                        <label class="toggle-line engine-toggle">
+                            <input type="checkbox" id="osintEngineMaigret" checked>
+                            <span>Maigret</span>
+                        </label>
+                        <label class="toggle-line engine-toggle">
+                            <input type="checkbox" id="osintEngineSherlock" checked>
+                            <span>Sherlock</span>
+                        </label>
+                    </div>
+                    <label class="input-wrap">
+                        <span>Site tags</span>
+                        <input type="text" id="osintTags" placeholder="us, code, social">
+                    </label>
+                    <label class="toggle-line">
+                        <input type="checkbox" id="osintNoExtracting">
+                        <span>Skip page extraction</span>
+                    </label>
+                    <label class="toggle-line auth-line">
+                        <input type="checkbox" id="osintAuthorized" required>
+                        <span>Authorized public OSINT</span>
+                    </label>
+                    <button id="osintStartBtn" class="btn btn-primary" type="submit">
+                        <i data-lucide="radar"></i>
+                        <span class="btn-text">Run OSINT</span>
+                        <span class="btn-loader" style="display:none"></span>
+                    </button>
+                </form>
+
+                <div id="osintStatus" class="status-bar" style="display:none"></div>
+
+                <div id="osintProgressSection" class="ops-grid" style="display:none">
+                    <div class="ops-primary">
+                        <div class="progress-bar-container" aria-label="OSINT progress">
+                            <div id="osintProgressBar" class="progress-bar"></div>
+                        </div>
+                        <div id="osintLog" class="progress-log osint-log"></div>
+                    </div>
+                    <aside id="osintSummary" class="osint-summary">
+                        <div class="subhead">Mission Signals</div>
+                        <div class="mission-placeholder">Awaiting run.</div>
+                    </aside>
+                </div>
+
+                <div id="osintResultsSection" class="osint-results" style="display:none">
+                    <div id="osintStatsRow" class="stats-row"></div>
+                    <div class="osint-result-layout">
+                        <section class="identity-graph-wrap" aria-labelledby="graphTitle">
+                            <div class="subhead" id="graphTitle">Identity Graph</div>
+                            <div id="osintGraph" class="identity-graph"></div>
+                        </section>
+                        <section class="report-panel" aria-labelledby="reportsTitle">
+                            <div class="subhead" id="reportsTitle">Reports</div>
+                            <div id="osintReports" class="report-actions"></div>
+                        </section>
+                    </div>
+                    <div class="detail-section osint-findings-section">
+                        <div class="subhead">High-Confidence Findings</div>
+                        <div id="osintFindings" class="osint-findings"></div>
+                    </div>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <div id="toast" class="toast" hidden></div>
+    <div id="detailOverlay" class="detail-overlay" hidden>
+        <aside class="detail-drawer" aria-labelledby="detailTitle">
+            <button id="closeDetailBtn" class="drawer-close" type="button" aria-label="Close details"><i data-lucide="x"></i> Close</button>
+            <div id="detailContent"></div>
+        </aside>
+    </div>
+    <script defer src="https://unpkg.com/lucide@latest"></script>
+    <script src="/static/js/app.js"></script>
+</body>
+</html>
