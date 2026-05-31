@@ -25,7 +25,7 @@
                 <div class="brand-mark" aria-hidden="true">TI</div>
                 <div>
                     <h1>Threads Inte</h1>
-                    <p>Cyber lab operational console</p>
+                    <p>Public intelligence and product verification console</p>
                 </div>
             </div>
             <div class="topbar-metrics" aria-label="Session metrics">
@@ -71,10 +71,21 @@
         </nav>
 
         <section class="lab-ribbon" aria-label="Operational status">
-            <div><i data-lucide="satellite-dish"></i><span>Live Ops</span></div>
-            <div><i data-lucide="combine"></i><span>Fusion Ready</span></div>
-            <div><i data-lucide="boxes"></i><span>Market Grid</span></div>
+            <div><i data-lucide="satellite-dish"></i><span>Source Triage</span></div>
+            <div><i data-lucide="combine"></i><span>Evidence Fusion</span></div>
+            <div><i data-lucide="boxes"></i><span>Price Consensus</span></div>
             <div><i data-lucide="vault"></i><span>Report Vault</span></div>
+        </section>
+
+        <section id="capabilityPanel" class="capability-panel" aria-labelledby="capabilityTitle">
+            <div class="capability-head">
+                <div>
+                    <p class="eyebrow">Analyst Toolkit</p>
+                    <h2 id="capabilityTitle"><i data-lucide="layers-3"></i> Active Modules</h2>
+                </div>
+                <span id="capabilityCount" class="run-state">Loading</span>
+            </div>
+            <div id="capabilityGrid" class="capability-grid"></div>
         </section>
 
         <main class="workspace">
@@ -178,11 +189,13 @@
                         <button class="btn btn-secondary btn-export" data-format="json" type="button"><i data-lucide="braces"></i> JSON</button>
                         <button class="btn btn-secondary btn-export" data-format="csv" type="button"><i data-lucide="table"></i> CSV</button>
                         <button class="btn btn-secondary btn-export" data-format="xlsx" type="button"><i data-lucide="file-spreadsheet"></i> Excel</button>
+                        <button class="btn btn-secondary btn-export" data-format="report" type="button"><i data-lucide="file-chart-column"></i> Report</button>
                     </div>
                 </div>
 
                 <div id="statsRow" class="stats-row"></div>
                 <div id="insightsGrid" class="insights-grid"></div>
+                <div id="qualityGrid" class="quality-grid"></div>
 
                 <div class="dashboard-tools">
                     <label class="input-wrap filter-wrap">
@@ -203,6 +216,9 @@
                         <span>Lens</span>
                         <select id="lensSelect">
                             <option value="all">All Results</option>
+                            <option value="verified">Verified Grade</option>
+                            <option value="review">Review Queue</option>
+                            <option value="weak">Weak Signals</option>
                             <option value="trusted">Trusted Only</option>
                             <option value="warnings">Warnings</option>
                             <option value="outliers">Price Outliers</option>
@@ -230,6 +246,7 @@
                                 <th>Availability</th>
                                 <th>Match</th>
                                 <th>Quality</th>
+                                <th>Grade</th>
                                 <th>Warnings</th>
                             </tr>
                         </thead>

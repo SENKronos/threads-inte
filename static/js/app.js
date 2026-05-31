@@ -3,6 +3,9 @@ document.addEventListener("DOMContentLoaded", () => {
         searchForm: document.getElementById("searchForm"),
         themeSelect: document.getElementById("themeSelect"),
         clearAllBtn: document.getElementById("clearAllBtn"),
+        capabilityPanel: document.getElementById("capabilityPanel"),
+        capabilityGrid: document.getElementById("capabilityGrid"),
+        capabilityCount: document.getElementById("capabilityCount"),
         productModeBtn: document.getElementById("productModeBtn"),
         osintModeBtn: document.getElementById("osintModeBtn"),
         productQuerySection: document.getElementById("productQuerySection"),
@@ -24,6 +27,7 @@ document.addEventListener("DOMContentLoaded", () => {
         productsSection: document.getElementById("productsSection"),
         statsRow: document.getElementById("statsRow"),
         insightsGrid: document.getElementById("insightsGrid"),
+        qualityGrid: document.getElementById("qualityGrid"),
         productsGrid: document.getElementById("productsGrid"),
         dataTableBody: document.getElementById("dataTableBody"),
         sourceHealthSection: document.getElementById("sourceHealthSection"),
@@ -82,6 +86,7 @@ document.addEventListener("DOMContentLoaded", () => {
         osintResults: null,
         productEventSource: null,
         osintEventSource: null,
+        capabilities: [],
     };
 
     els.productModeBtn.addEventListener("click", () => switchMode("product"));
@@ -107,6 +112,7 @@ document.addEventListener("DOMContentLoaded", () => {
         btn.addEventListener("click", () => exportResults(btn.dataset.format));
     });
     refreshIcons();
+    loadCapabilities();
     updateRegionInputs();
     applyTheme();
     switchMode("product");
@@ -131,6 +137,31 @@ document.addEventListener("DOMContentLoaded", () => {
             els.productsSection.style.display = state.products.length ? "block" : "none";
         }
         updateTopMetrics();
+        refreshIcons();
+    }
+
+    async function loadCapabilities() {
+        try {
+            const res = await fetch("/api/capabilities");
+            const data = await res.json();
+            if (!res.ok || data.error) throw new Error(data.error || "Capability load failed");
+            state.capabilities = data.capabilities || [];
+            els.capabilityCount.textContent = `${data.count || state.capabilities.length} modules`;
+            renderCapabilities();
+        } catch {
+            els.capabilityCount.textContent = "Offline";
+            els.capabilityGrid.innerHTML = "";
+        }
+    }
+
+    function renderCapabilities() {
+        const items = state.capabilities.slice(0, 30);
+        els.capabilityGrid.innerHTML = items.map((item, index) => `
+            <div class="capability-chip" style="--chip-index:${index}">
+                <span>${escapeHtml(item.group || "Module")}</span>
+                <strong>${escapeHtml(item.name || "Active module")}</strong>
+            </div>
+        `).join("");
         refreshIcons();
     }
 
@@ -208,6 +239,7 @@ document.addEventListener("DOMContentLoaded", () => {
         els.productsGrid.innerHTML = "";
         els.dataTableBody.innerHTML = "";
         els.insightsGrid.innerHTML = "";
+        els.qualityGrid.innerHTML = "";
         els.sourceHealthList.innerHTML = "";
         els.sourceHealthSection.style.display = "none";
         els.reviewsSection.style.display = "none";
@@ -412,6 +444,7 @@ document.addEventListener("DOMContentLoaded", () => {
         els.productsSection.style.display = state.mode === "product" ? "block" : "none";
         renderStats();
         renderInsights();
+        renderQualityGrid();
         renderSourceHealth();
         renderProducts();
         renderReviews();
@@ -428,10 +461,12 @@ document.addEventListener("DOMContentLoaded", () => {
         const pricedCount = products.filter((p) => Number(p.price_value) > 0).length;
         els.statsRow.innerHTML = [
             statCard(products.length, "Products extracted"),
+            statCard(summary.raw_product_count || products.length, "Raw signals"),
             statCard(formatPercent(summary.avg_trust || average(products.map(trustScore))), "Average trust"),
             statCard(formatPriceRange(summary.price_min, summary.price_max, products), `Price range (${pricedCount})`),
             statCard(summary.strong_results || 0, "Strong results"),
             statCard(summary.price_outliers || 0, "Price outliers"),
+            statCard(summary.collapsed_duplicates || 0, "Duplicates collapsed"),
             statCard(summary.worker_count || 1, "Parallel workers"),
             statCard(summary.failure_count || 0, "Failed sources"),
             statCard(summary.warning_count || countWarnings(products), "Accuracy warnings"),
@@ -448,7 +483,25 @@ document.addEventListener("DOMContentLoaded", () => {
             insightCard("Best Match", best ? productRefText(best) : "No confident winner yet", best ? best.domain : "Run more sources"),
             insightCard("Cheapest Trusted", cheapest ? productRefText(cheapest) : "No trusted price yet", cheapest ? cheapest.domain : "Trust threshold not met"),
             insightCard("Duplicate Signals", duplicateCount ? `${duplicateCount} products in duplicate groups` : "No duplicates detected", `${(summary.duplicate_groups || []).length} groups`),
+            insightCard("Price Consensus", priceConsensusText(summary.price_consensus), `${(summary.price_consensus || {}).sample_size || 0} priced samples`),
             insightCard("Source Health", `${(summary.source_health || []).length} domains analyzed`, `${summary.failure_count || 0} failed`),
+            insightCard("Evidence", `${summary.evidence_total || 0} evidence signals`, `${formatPercent(summary.avg_field_coverage || 0)} field coverage`),
+        ].join("");
+    }
+
+    function renderQualityGrid() {
+        const summary = state.summary || {};
+        const grades = summary.grade_counts || {};
+        const currencies = summary.currency_counts || {};
+        const brands = summary.brand_counts || {};
+        const availability = summary.availability_counts || {};
+        els.qualityGrid.innerHTML = [
+            qualityBlock("Data Grades", compactCounts(grades, "No grades")),
+            qualityBlock("Currencies", compactCounts(currencies, "No currency")),
+            qualityBlock("Brands", compactCounts(brands, "No brand")),
+            qualityBlock("Availability", compactCounts(availability, "No availability")),
+            qualityBlock("Accuracy Layers", `${(summary.accuracy_layers || []).length || 0} active`),
+            qualityBlock("Media", `${summary.image_count || 0} image-backed results`),
         ].join("");
     }
 
@@ -488,10 +541,15 @@ document.addEventListener("DOMContentLoaded", () => {
         const term = (els.filterInput.value || "").trim().toLowerCase();
         const lens = els.lensSelect.value;
         const sorted = [...state.products].sort(sortProducts).filter((p) => {
+            const verdict = (p.custom_fields || {}).correctness_verdict;
+            const grade = (p.custom_fields || {}).data_grade;
             if (lens === "trusted" && trustScore(p) < 0.7) return false;
+            if (lens === "verified" && !(verdict === "verified" || grade === "A")) return false;
+            if (lens === "review" && !(verdict === "review" || (p.custom_fields || {}).needs_review)) return false;
+            if (lens === "weak" && !(verdict === "weak" || grade === "D")) return false;
             if (lens === "warnings" && !(p.accuracy_warnings || []).length) return false;
             if (lens === "outliers" && !(p.custom_fields || {}).price_outlier) return false;
-            if (lens === "duplicates" && !(p.custom_fields || {}).duplicate_group) return false;
+            if (lens === "duplicates" && !((p.custom_fields || {}).duplicate_group || (p.custom_fields || {}).display_collapsed_duplicates)) return false;
             return true;
         });
 
@@ -521,10 +579,11 @@ document.addEventListener("DOMContentLoaded", () => {
         const warnings = Array.isArray(p.accuracy_warnings) ? p.accuracy_warnings : [];
         const warnClass = warnings.length > 2 ? "bad" : "warn";
         const custom = p.custom_fields || {};
+        const reasons = custom.confidence_reasons || [];
         return `
             <article class="product-card" data-product-id="${p._ui_id}">
                 <div class="product-media">
-                    ${image ? `<img src="${escapeAttr(image)}" alt="${escapeAttr(p.name || "Product image")}" loading="lazy">` : '<div class="image-fallback">IMG</div>'}
+                    ${image ? `<img src="${escapeAttr(image)}" alt="${escapeAttr(p.name || "Product image")}" loading="lazy" onerror="this.remove()">` : '<div class="image-fallback">IMG</div>'}
                 </div>
                 <div class="product-body">
                     <div class="product-domain">${escapeHtml(p.source_domain || domainFromUrl(p.url))}</div>
@@ -535,8 +594,11 @@ document.addEventListener("DOMContentLoaded", () => {
                     </div>
                     <div class="signal-row">
                         ${custom.trust_rank ? `<span class="badge ecom">Rank ${custom.trust_rank}</span>` : ""}
+                        ${custom.data_grade ? `<span class="badge source">Grade ${escapeHtml(custom.data_grade)}</span>` : ""}
+                        ${custom.evidence_count ? `<span class="badge">${custom.evidence_count} evidence</span>` : ""}
                         ${custom.correctness_verdict ? `<span class="badge ${custom.correctness_verdict === "verified" ? "ecom" : custom.correctness_verdict === "weak" ? "bad" : "warn"}">${escapeHtml(custom.correctness_verdict)}</span>` : ""}
                         ${custom.duplicate_count ? `<span class="badge source">${custom.duplicate_count} duplicates</span>` : ""}
+                        ${custom.display_collapsed_duplicates ? `<span class="badge source">${custom.display_collapsed_duplicates} collapsed</span>` : ""}
                         ${custom.price_outlier ? '<span class="badge bad">Outlier</span>' : ""}
                     </div>
                     <div class="score-row">
@@ -545,7 +607,7 @@ document.addEventListener("DOMContentLoaded", () => {
                         ${scoreLine("Quality", p.quality_score || p.extraction_confidence || 0, "quality")}
                     </div>
                     <div class="warning-list">
-                        ${warnings.length ? warnings.slice(0, 3).map((w) => `<span class="badge ${warnClass}">${escapeHtml(w)}</span>`).join("") : '<span class="badge ecom">No warnings</span>'}
+                        ${warnings.length ? warnings.slice(0, 2).map((w) => `<span class="badge ${warnClass}">${escapeHtml(w)}</span>`).join("") : reasons.slice(0, 2).map((r) => `<span class="badge ecom">${escapeHtml(r)}</span>`).join("") || '<span class="badge ecom">No warnings</span>'}
                     </div>
                     <div class="product-actions">
                         <button class="btn btn-secondary btn-compact" data-action="details" data-product-id="${p._ui_id}" type="button"><i data-lucide="microscope"></i> Inspect</button>
@@ -580,6 +642,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     <td>${escapeHtml(p.availability || "N/A")}</td>
                     <td>${formatPercent(p.match_score || 0)}</td>
                     <td>${formatPercent(p.quality_score || p.extraction_confidence || 0)}</td>
+                    <td>${escapeHtml(custom.data_grade || "D")}</td>
                     <td>${warnings.length ? escapeHtml(String(warnings.length)) : "0"}${custom.price_outlier ? " + outlier" : ""}</td>
                 </tr>
             `;
@@ -679,7 +742,16 @@ document.addEventListener("DOMContentLoaded", () => {
                 ${factRow("Method", product.extraction_method || "heuristic")}
                 ${factRow("Fetch", custom.fetch_seconds ? `${custom.fetch_seconds}s, HTTP ${custom.http_status || "?"}` : "N/A")}
                 ${factRow("Correctness", custom.correctness_verdict || "N/A")}
+                ${factRow("Data Grade", custom.data_grade || "N/A")}
+                ${factRow("Evidence", custom.evidence_count ? `${custom.evidence_count} signal(s)` : "N/A")}
                 ${factRow("Duplicate Group", custom.duplicate_group ? `${custom.duplicate_group} (${custom.duplicate_count || 1})` : "N/A")}
+                ${factRow("Collapsed Sources", custom.display_collapsed_duplicates || "N/A")}
+            </div>
+            <div class="drawer-section">
+                <h3>Confidence Reasons</h3>
+                <div class="warning-list">
+                    ${(custom.confidence_reasons || []).length ? custom.confidence_reasons.map((w) => `<span class="badge ecom">${escapeHtml(w)}</span>`).join("") : '<span class="badge">No reasons recorded</span>'}
+                </div>
             </div>
             <div class="drawer-section">
                 <h3>Warnings</h3>
@@ -710,6 +782,9 @@ document.addEventListener("DOMContentLoaded", () => {
                     match_score: product.match_score,
                     quality_score: product.quality_score,
                     price_outlier: custom.price_outlier,
+                    data_grade: custom.data_grade,
+                    confidence_reasons: custom.confidence_reasons,
+                    duplicate_sources: custom.duplicate_sources,
                     signature: custom.signature,
                     field_sources: product.field_sources || {},
                 }, null, 2))}</pre>
@@ -728,6 +803,12 @@ document.addEventListener("DOMContentLoaded", () => {
     async function exportResults(format) {
         if (!state.currentJobId) {
             showToast("No completed job to export.");
+            return;
+        }
+
+        if (format === "report") {
+            window.open(`/api/report/product/${encodeURIComponent(state.currentJobId)}`, "_blank", "noopener,noreferrer");
+            showToast("HTML report generated.");
             return;
         }
 
@@ -1185,6 +1266,28 @@ document.addEventListener("DOMContentLoaded", () => {
                 <div class="insight-meta">${escapeHtml(meta || "")}</div>
             </div>
         `;
+    }
+
+    function qualityBlock(title, value) {
+        return `
+            <div class="quality-block">
+                <span>${escapeHtml(title)}</span>
+                <strong>${escapeHtml(value)}</strong>
+            </div>
+        `;
+    }
+
+    function compactCounts(counts, emptyLabel) {
+        const entries = Object.entries(counts || {}).filter(([, value]) => Number(value) > 0).slice(0, 3);
+        if (!entries.length) return emptyLabel;
+        return entries.map(([key, value]) => `${key}:${value}`).join(" | ");
+    }
+
+    function priceConsensusText(consensus) {
+        if (!consensus || consensus.status === "no_price") return "No price consensus";
+        const median = Number(consensus.median);
+        const medianText = Number.isFinite(median) ? formatNumber(median) : "N/A";
+        return `${String(consensus.status || "mixed").toUpperCase()} around ${medianText}`;
     }
 
     function productRefText(product) {

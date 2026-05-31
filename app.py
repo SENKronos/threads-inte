@@ -20,12 +20,13 @@ import statistics
 import subprocess
 import socket
 import ipaddress
+import html
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from difflib import SequenceMatcher
 from datetime import datetime
 from queue import Queue
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlunparse, parse_qsl, urlencode
 
 # Fix encoding for Windows
 if sys.platform == 'win32':
@@ -71,6 +72,8 @@ osint_progress_queues = {}
 osint_results = {}
 maigret_runner_cache = None
 sherlock_runner_cache = None
+search_cache = {}
+rate_windows = defaultdict(list)
 
 MAIGRET_EXE = os.path.abspath("maigret_standalone.exe")
 MAIGRET_SOURCE = os.path.abspath(os.path.join("maigret-0.6.1", "maigret-0.6.1"))
@@ -79,6 +82,87 @@ SHERLOCK_DATA = os.path.join(SHERLOCK_SOURCE, "sherlock_project", "resources", "
 OSINT_REPORT_ROOT = os.path.abspath(os.path.join("scratch", "osint_reports"))
 MAX_SCRAPE_URLS = 60
 MAX_STORED_JOBS = 40
+SEARCH_CACHE_TTL_SECONDS = 900
+RATE_LIMITS = {
+    "search": (36, 60),
+    "scrape": (14, 60),
+    "osint": (8, 60),
+    "export": (45, 60),
+    "progress": (180, 60),
+    "default": (120, 60),
+}
+TRACKING_PARAMS = {
+    "fbclid", "gclid", "dclid", "msclkid", "yclid", "mc_cid", "mc_eid",
+    "igshid", "ref", "ref_src", "spm", "scm", "campaign", "campaignid",
+}
+ACCURACY_LAYERS = [
+    "public-url validation",
+    "regional source ranking",
+    "query-token match scoring",
+    "structured-data extraction",
+    "listing-card fallback",
+    "price normalization",
+    "cross-source duplicate grouping",
+    "robust price outlier detection",
+    "source-health scoring",
+    "evidence coverage grading",
+]
+CAPABILITY_CATALOG = [
+    {"group": "Acquisition", "name": "Regional marketplace routing", "status": "active"},
+    {"group": "Acquisition", "name": "Country and currency query expansion", "status": "active"},
+    {"group": "Acquisition", "name": "Known marketplace source packs", "status": "active"},
+    {"group": "Acquisition", "name": "Local-store discovery links", "status": "active"},
+    {"group": "Acquisition", "name": "Public URL validation", "status": "active"},
+    {"group": "Acquisition", "name": "Search cache", "status": "active"},
+    {"group": "Acquisition", "name": "Source dedupe", "status": "active"},
+    {"group": "Acquisition", "name": "Source relevance scoring", "status": "active"},
+    {"group": "Extraction", "name": "Structured product parsing", "status": "active"},
+    {"group": "Extraction", "name": "Listing-card extraction", "status": "active"},
+    {"group": "Extraction", "name": "Technical spec capture", "status": "active"},
+    {"group": "Extraction", "name": "Review and rating capture", "status": "active"},
+    {"group": "Extraction", "name": "Image sanitization", "status": "active"},
+    {"group": "Extraction", "name": "Field-source evidence map", "status": "active"},
+    {"group": "Verification", "name": "Product query match scoring", "status": "active"},
+    {"group": "Verification", "name": "Trust score fusion", "status": "active"},
+    {"group": "Verification", "name": "Data completeness grading", "status": "active"},
+    {"group": "Verification", "name": "Confidence reason trails", "status": "active"},
+    {"group": "Verification", "name": "Cross-source duplicate grouping", "status": "active"},
+    {"group": "Verification", "name": "Display dedupe collapse", "status": "active"},
+    {"group": "Verification", "name": "Price consensus banding", "status": "active"},
+    {"group": "Verification", "name": "Price outlier detection", "status": "active"},
+    {"group": "Verification", "name": "Currency consistency checks", "status": "active"},
+    {"group": "Verification", "name": "Source health leaderboard", "status": "active"},
+    {"group": "OSINT", "name": "Maigret public profile scan", "status": "active"},
+    {"group": "OSINT", "name": "Sherlock public profile scan", "status": "active"},
+    {"group": "OSINT", "name": "Engine overlap confidence boost", "status": "active"},
+    {"group": "OSINT", "name": "Identity graph rendering", "status": "active"},
+    {"group": "Operations", "name": "HTML analyst report export", "status": "active"},
+    {"group": "Operations", "name": "In-memory resource guardrails", "status": "active"},
+]
+
+
+@app.before_request
+def _enforce_api_rate_limits():
+    if not request.path.startswith("/api/"):
+        return None
+
+    bucket = _rate_bucket_for_path(request.path)
+    limit, window = RATE_LIMITS.get(bucket, RATE_LIMITS["default"])
+    now = time.time()
+    client = (request.headers.get("X-Forwarded-For") or request.remote_addr or "unknown").split(",")[0].strip()
+    key = f"{client}:{bucket}"
+    hits = [stamp for stamp in rate_windows[key] if now - stamp < window]
+    if len(hits) >= limit:
+        rate_windows[key] = hits
+        return jsonify({
+            "error": "Too many requests. Let the current run breathe for a moment.",
+            "retry_after_seconds": max(1, int(window - (now - hits[0]))),
+        }), 429
+    hits.append(now)
+    rate_windows[key] = hits
+    if len(rate_windows) > 1200:
+        _trim_rate_windows(now)
+    return None
 
 
 @app.route("/")
@@ -99,6 +183,19 @@ def healthz():
     })
 
 
+@app.route("/api/capabilities")
+def api_capabilities():
+    """Expose active analyst modules to the GUI."""
+    groups = Counter(item["group"] for item in CAPABILITY_CATALOG)
+    return jsonify({
+        "count": len(CAPABILITY_CATALOG),
+        "groups": dict(groups),
+        "capabilities": CAPABILITY_CATALOG,
+        "accuracy_layers": ACCURACY_LAYERS,
+        "policy": "Public-source intelligence only. No CAPTCHA bypass, proxy evasion, exploit automation, credential access, or private-data extraction.",
+    })
+
+
 @app.route("/api/search", methods=["POST"])
 def api_search():
     """Search the internet for product URLs."""
@@ -116,6 +213,13 @@ def api_search():
         return jsonify({"error": "Product name is required"}), 400
 
     try:
+        cache_key = _search_cache_key(product_name, region_code, custom_country, custom_currency, max_results)
+        cached = _cache_get(search_cache, cache_key, SEARCH_CACHE_TTL_SECONDS)
+        if cached:
+            response = dict(cached)
+            response["cached"] = True
+            return jsonify(response)
+
         engine = ProductSearchEngine()
         discovered = []
         query_variants = build_regional_queries(product_name, region_code, custom_country, custom_currency)
@@ -130,12 +234,16 @@ def api_search():
             custom_currency=custom_currency,
         )
         results = rank_sources(product_name, targeted + discovered, max_results=max_results)
-        return jsonify({
+        payload = {
             "results": results,
             "count": len(results),
             "region": get_region(region_code, custom_country, custom_currency),
             "query_variants": query_variants,
-        })
+            "cached": False,
+            "capability_count": len(CAPABILITY_CATALOG),
+        }
+        _cache_set(search_cache, cache_key, payload)
+        return jsonify(payload)
     except Exception as e:
         logger.error(f"Search error: {e}")
         return jsonify({"error": str(e)}), 500
@@ -240,6 +348,22 @@ def api_export(job_id):
     except Exception as e:
         logger.error(f"Export error: {e}")
         return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/report/product/<job_id>")
+def api_product_report(job_id):
+    """Download a standalone HTML product intelligence report."""
+    result_data = scrape_results.get(job_id)
+    if not result_data:
+        return jsonify({"error": "No results to report"}), 404
+
+    report_html = _build_product_report_html(result_data)
+    filename = f"threads-inte-product-report-{job_id}.html"
+    return Response(
+        report_html,
+        mimetype="text/html",
+        headers={"Content-Disposition": f"attachment; filename={filename}"},
+    )
 
 
 @app.route("/api/clear", methods=["POST"])
@@ -365,6 +489,121 @@ STOPWORDS = {
 }
 
 
+def _rate_bucket_for_path(path: str) -> str:
+    if path.startswith("/api/search"):
+        return "search"
+    if path.startswith("/api/scrape"):
+        return "scrape"
+    if path.startswith("/api/osint/start"):
+        return "osint"
+    if "/progress/" in path:
+        return "progress"
+    if path.startswith("/api/export") or path.startswith("/api/report"):
+        return "export"
+    return "default"
+
+
+def _trim_rate_windows(now: float):
+    stale = []
+    for key, hits in rate_windows.items():
+        fresh = [stamp for stamp in hits if now - stamp < 120]
+        if fresh:
+            rate_windows[key] = fresh
+        else:
+            stale.append(key)
+    for key in stale[:300]:
+        rate_windows.pop(key, None)
+
+
+def _search_cache_key(product_name: str, region_code: str, custom_country: str, custom_currency: str, max_results: int) -> str:
+    key = json.dumps({
+        "product": product_name.strip().lower(),
+        "region": (region_code or "GLOBAL").upper(),
+        "country": (custom_country or "").strip().lower(),
+        "currency": (custom_currency or "").strip().upper(),
+        "max": int(max_results),
+    }, sort_keys=True)
+    return hashlib.sha1(key.encode("utf-8")).hexdigest()
+
+
+def _cache_get(store: dict, key: str, ttl_seconds: int):
+    item = store.get(key)
+    if not item:
+        return None
+    if time.time() - item.get("stored_at", 0) > ttl_seconds:
+        store.pop(key, None)
+        return None
+    return item.get("payload")
+
+
+def _cache_set(store: dict, key: str, payload: dict):
+    store[key] = {"stored_at": time.time(), "payload": payload}
+    while len(store) > 80:
+        store.pop(next(iter(store)), None)
+
+
+def _canonical_url_key(url: str) -> str:
+    try:
+        parsed = urlparse(url)
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            return str(url or "").strip().lower()
+        query = []
+        for key, value in parse_qsl(parsed.query, keep_blank_values=False):
+            key_lower = key.lower()
+            if key_lower.startswith("utm_") or key_lower in TRACKING_PARAMS:
+                continue
+            query.append((key_lower, value))
+        normalized = parsed._replace(
+            scheme=parsed.scheme.lower(),
+            netloc=parsed.netloc.lower().lstrip("www."),
+            path=(parsed.path or "/").rstrip("/") or "/",
+            params="",
+            query=urlencode(sorted(query), doseq=True),
+            fragment="",
+        )
+        return urlunparse(normalized)
+    except Exception:
+        return str(url or "").strip().lower()
+
+
+def _is_safe_public_asset_url(url: str) -> bool:
+    try:
+        parsed = urlparse(str(url or "").strip())
+        return parsed.scheme in ("http", "https") and bool(parsed.netloc)
+    except Exception:
+        return False
+
+
+def _normalize_product_dict_media(product: dict):
+    candidates = []
+    if product.get("thumbnail"):
+        candidates.append(product.get("thumbnail"))
+    candidates.extend(product.get("images") or [])
+
+    images = []
+    seen = set()
+    for candidate in candidates:
+        url = str(candidate or "").strip()
+        if not _is_safe_public_asset_url(url):
+            continue
+        key = _canonical_url_key(url)
+        if key in seen:
+            continue
+        seen.add(key)
+        images.append(url)
+        if len(images) >= 8:
+            break
+    product["images"] = images
+    product["thumbnail"] = images[0] if images else ""
+
+
+def _normalize_product_media(product: ProductData):
+    data = product.to_dict()
+    _normalize_product_dict_media(data)
+    product.images = data.get("images", [])
+    product.thumbnail = data.get("thumbnail", "")
+
+
 def _safe_domain(url: str) -> str:
     try:
         return urlparse(url).netloc.lower().lstrip("www.")
@@ -382,13 +621,16 @@ def _normalize_scrape_sources(raw_sources) -> list:
     for item in raw_sources:
         source = {"url": str(item or "").strip()} if isinstance(item, str) else dict(item or {})
         url = str(source.get("url", "")).strip()
-        if not url or url in seen or source.get("scrape_ready") is False:
+        key = _canonical_url_key(url)
+        if not url or key in seen or source.get("scrape_ready") is False:
             continue
         if not _is_public_http_url(url):
             continue
         source["url"] = url
+        source["canonical_url"] = key
+        source["domain"] = source.get("domain") or _safe_domain(url)
         normalized.append(source)
-        seen.add(url)
+        seen.add(key)
         if len(normalized) >= MAX_SCRAPE_URLS:
             break
     return normalized
@@ -1170,21 +1412,58 @@ def _score_product_match(query: str, product: ProductData) -> float:
 
 def _annotate_product_quality(product: ProductData, query: str):
     """Attach match and trust signals before returning data to the GUI."""
+    _normalize_product_media(product)
     product.match_score = _score_product_match(query, product)
 
+    reasons = []
     if query and product.match_score < 0.32:
         product.accuracy_warnings.append("Low match to requested product name")
+        reasons.append("weak query match")
     elif query and product.match_score < 0.55:
         product.accuracy_warnings.append("Partial match to requested product name")
+        reasons.append("partial query match")
+    elif query:
+        reasons.append("query tokens matched")
 
-    data_quality = product.quality_score or product.extraction_confidence or product.completeness_score()
+    if product.price_value:
+        reasons.append("normalized price")
+    if product.raw_json_ld:
+        reasons.append("structured data found")
+    if product.images:
+        reasons.append("product image captured")
+    if product.specifications:
+        reasons.append("technical specs captured")
+    if product.reviews or product.average_rating:
+        reasons.append("review signals captured")
+    if product.field_sources:
+        reasons.append("field-source map available")
+
+    completeness = product.completeness_score()
+    data_quality = max(product.quality_score or 0, product.extraction_confidence or 0, completeness)
     trust_score = (data_quality * 0.55) + (product.match_score * 0.45)
     if query and product.match_score < 0.32:
         trust_score -= 0.18
     elif query and product.match_score < 0.55:
         trust_score -= 0.08
     trust_score = round(max(0.0, min(1.0, trust_score)), 3)
+
+    evidence_count = len(reasons)
+    if trust_score >= 0.82 and evidence_count >= 4:
+        grade = "A"
+    elif trust_score >= 0.68 and evidence_count >= 3:
+        grade = "B"
+    elif trust_score >= 0.52:
+        grade = "C"
+    else:
+        grade = "D"
+
     product.custom_fields["trust_score"] = trust_score
+    product.custom_fields["data_grade"] = grade
+    product.custom_fields["field_coverage"] = completeness
+    product.custom_fields["evidence_count"] = evidence_count
+    product.custom_fields["confidence_reasons"] = reasons[:8]
+    product.custom_fields["accuracy_methods"] = ACCURACY_LAYERS[:]
+    product.custom_fields["needs_review"] = grade in ("C", "D") or bool(product.accuracy_warnings)
 
 
 def _build_market_summary(products: list) -> dict:
@@ -1197,18 +1476,60 @@ def _build_market_summary(products: list) -> dict:
     qualities = [p.get("quality_score", p.get("extraction_confidence", 0)) for p in products]
     matches = [p.get("match_score", 0) for p in products]
     trust_scores = [p.get("custom_fields", {}).get("trust_score", 0) for p in products]
+    field_coverages = [p.get("custom_fields", {}).get("field_coverage", 0) for p in products]
+    grade_counts = Counter(p.get("custom_fields", {}).get("data_grade", "D") for p in products)
+    currency_counts = Counter(str(p.get("currency") or "unknown").upper() for p in products if p.get("price") or p.get("price_value"))
+    brand_counts = Counter(str(p.get("brand") or "Unknown").strip() or "Unknown" for p in products)
+    availability_counts = Counter(str(p.get("availability") or "Unknown").strip() or "Unknown" for p in products)
+    image_count = sum(1 for p in products if p.get("thumbnail") or p.get("images"))
+    evidence_total = sum(int(p.get("custom_fields", {}).get("evidence_count", 0) or 0) for p in products)
+    price_consensus = _build_price_consensus(prices)
 
     summary = {
         "price_min": min(prices) if prices else None,
         "price_max": max(prices) if prices else None,
         "price_avg": round(sum(prices) / len(prices), 2) if prices else None,
+        "price_consensus": price_consensus,
         "avg_quality": round(sum(qualities) / len(qualities), 3) if qualities else 0,
         "avg_match": round(sum(matches) / len(matches), 3) if matches else 0,
         "avg_trust": round(sum(trust_scores) / len(trust_scores), 3) if trust_scores else 0,
+        "avg_field_coverage": round(sum(field_coverages) / len(field_coverages), 3) if field_coverages else 0,
         "strong_results": sum(1 for score in trust_scores if score >= 0.7),
         "warning_count": sum(len(p.get("accuracy_warnings", [])) for p in products),
+        "grade_counts": dict(grade_counts),
+        "currency_counts": dict(currency_counts.most_common(8)),
+        "brand_counts": dict(brand_counts.most_common(8)),
+        "availability_counts": dict(availability_counts.most_common(8)),
+        "image_count": image_count,
+        "evidence_total": evidence_total,
+        "accuracy_layers": ACCURACY_LAYERS,
+        "generated_at": datetime.now().isoformat(),
     }
     return summary
+
+
+def _build_price_consensus(prices: list) -> dict:
+    if not prices:
+        return {"status": "no_price", "median": None, "spread": None, "sample_size": 0}
+    sorted_prices = sorted(float(price) for price in prices)
+    median = statistics.median(sorted_prices)
+    spread = 0.0
+    if len(sorted_prices) >= 2 and median:
+        spread = (max(sorted_prices) - min(sorted_prices)) / median
+    if len(sorted_prices) < 3:
+        status = "thin"
+    elif spread <= 0.22:
+        status = "tight"
+    elif spread <= 0.65:
+        status = "mixed"
+    else:
+        status = "volatile"
+    return {
+        "status": status,
+        "median": round(median, 2),
+        "spread": round(spread, 3),
+        "sample_size": len(sorted_prices),
+    }
 
 
 def _stable_product_signature(product: dict) -> str:
@@ -1382,6 +1703,180 @@ def _product_reference(product: dict) -> dict:
         "match_score": product.get("match_score", 0),
         "quality_score": product.get("quality_score", product.get("extraction_confidence", 0)),
     }
+
+
+def _build_product_report_html(result_data: dict) -> str:
+    summary = result_data.get("market_summary", {})
+    products = result_data.get("products", [])
+    product_rows = []
+    for product in products[:200]:
+        custom = product.get("custom_fields", {})
+        reasons = ", ".join(custom.get("confidence_reasons", [])[:6])
+        warnings = ", ".join(product.get("accuracy_warnings", [])[:6])
+        product_rows.append(
+            "<tr>"
+            f"<td>{html.escape(product.get('source_domain') or _safe_domain(product.get('url', '')))}</td>"
+            f"<td>{html.escape(product.get('name') or 'Unnamed product')}</td>"
+            f"<td>{html.escape(str(product.get('brand') or ''))}</td>"
+            f"<td>{html.escape(str(product.get('price') or product.get('price_value') or ''))} {html.escape(str(product.get('currency') or ''))}</td>"
+            f"<td>{round(float(custom.get('trust_score', 0) or 0) * 100)}%</td>"
+            f"<td>{html.escape(str(custom.get('data_grade', 'D')))}</td>"
+            f"<td>{html.escape(reasons)}</td>"
+            f"<td>{html.escape(warnings)}</td>"
+            "</tr>"
+        )
+
+    consensus = summary.get("price_consensus", {})
+    generated = html.escape(summary.get("generated_at") or datetime.now().isoformat())
+    title = html.escape(result_data.get("product_name") or "Threads Inte Product Report")
+    return f"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Threads Inte Product Report</title>
+<style>
+body {{ margin: 0; background: #0b0c10; color: #eef2f7; font-family: Inter, Arial, sans-serif; }}
+main {{ max-width: 1180px; margin: 0 auto; padding: 28px; }}
+h1 {{ margin: 0 0 6px; font-size: 28px; }}
+.muted {{ color: #9aa3b2; }}
+.grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin: 22px 0; }}
+.card {{ border: 1px solid #303541; border-radius: 8px; background: #12141a; padding: 14px; }}
+.value {{ font-size: 22px; font-weight: 800; }}
+table {{ width: 100%; border-collapse: collapse; background: #12141a; border: 1px solid #303541; }}
+th, td {{ padding: 10px; border-bottom: 1px solid #242934; text-align: left; vertical-align: top; }}
+th {{ color: #9aa3b2; font-size: 12px; text-transform: uppercase; }}
+td {{ font-size: 13px; line-height: 1.45; }}
+</style>
+</head>
+<body>
+<main>
+<p class="muted">Threads Inte analyst report</p>
+<h1>{title}</h1>
+<p class="muted">Generated {generated}. Public-source product intelligence with confidence scoring, dedupe, and consensus checks.</p>
+<section class="grid">
+<div class="card"><div class="value">{len(products)}</div><div class="muted">Displayed products</div></div>
+<div class="card"><div class="value">{summary.get('raw_product_count', len(products))}</div><div class="muted">Raw extractions</div></div>
+<div class="card"><div class="value">{summary.get('collapsed_duplicates', 0)}</div><div class="muted">Collapsed duplicates</div></div>
+<div class="card"><div class="value">{round(float(summary.get('avg_trust', 0) or 0) * 100)}%</div><div class="muted">Average trust</div></div>
+<div class="card"><div class="value">{html.escape(str(consensus.get('status', 'n/a')))}</div><div class="muted">Price consensus</div></div>
+<div class="card"><div class="value">{summary.get('warning_count', 0)}</div><div class="muted">Warnings</div></div>
+</section>
+<table>
+<thead><tr><th>Source</th><th>Product</th><th>Brand</th><th>Price</th><th>Trust</th><th>Grade</th><th>Evidence</th><th>Warnings</th></tr></thead>
+<tbody>{''.join(product_rows) or '<tr><td colspan="8">No products extracted.</td></tr>'}</tbody>
+</table>
+</main>
+</body>
+</html>"""
+
+
+def _dedupe_products_for_display(products: list) -> tuple:
+    """Collapse repeated cards from the same source while keeping useful cross-source comparisons."""
+    buckets = {}
+    groups = defaultdict(list)
+    collapsed = 0
+
+    for product in products:
+        product = dict(product)
+        _normalize_product_dict_media(product)
+        key = _display_product_key(product)
+        groups[key].append(product)
+        existing = buckets.get(key)
+        if not existing:
+            buckets[key] = product
+            continue
+        collapsed += 1
+        winner, loser = _choose_better_product(existing, product)
+        buckets[key] = _merge_product_records(winner, loser)
+
+    deduped = list(buckets.values())
+    dedupe_groups = []
+    for key, group in groups.items():
+        if len(group) < 2:
+            continue
+        domains = sorted({item.get("source_domain") or _safe_domain(item.get("url", "")) for item in group})
+        dedupe_groups.append({
+            "key": key[:16],
+            "count": len(group),
+            "domains": [domain for domain in domains if domain],
+            "label": next((item.get("name") for item in group if item.get("name")), "Repeated product"),
+        })
+
+    return deduped, {
+        "raw_count": len(products),
+        "display_count": len(deduped),
+        "collapsed": collapsed,
+        "groups": sorted(dedupe_groups, key=lambda item: item["count"], reverse=True)[:12],
+    }
+
+
+def _display_product_key(product: dict) -> str:
+    domain = product.get("source_domain") or _safe_domain(product.get("url", ""))
+    signature = _stable_product_signature(product)
+    price = product.get("price_value") or product.get("price") or ""
+    currency = str(product.get("currency") or "").upper()
+    canonical_url = _canonical_url_key(product.get("url", ""))
+    if signature:
+        return hashlib.sha1(f"{domain}|{signature}|{price}|{currency}".encode("utf-8")).hexdigest()
+    return hashlib.sha1(canonical_url.encode("utf-8")).hexdigest()
+
+
+def _choose_better_product(left: dict, right: dict) -> tuple:
+    def score(item):
+        custom = item.get("custom_fields", {})
+        return (
+            float(custom.get("trust_score", 0) or 0),
+            float(item.get("match_score", 0) or 0),
+            float(item.get("quality_score", item.get("extraction_confidence", 0)) or 0),
+            int(custom.get("evidence_count", 0) or 0),
+            len(item.get("images") or []),
+        )
+
+    if score(right) > score(left):
+        return right, left
+    return left, right
+
+
+def _merge_product_records(winner: dict, loser: dict) -> dict:
+    merged = dict(winner)
+    custom = merged.setdefault("custom_fields", {})
+    loser_custom = loser.get("custom_fields", {})
+    duplicate_sources = custom.get("duplicate_sources", [])
+    loser_source = {
+        "domain": loser.get("source_domain") or _safe_domain(loser.get("url", "")),
+        "url": loser.get("url", ""),
+        "trust_score": loser_custom.get("trust_score", 0),
+    }
+    if loser_source not in duplicate_sources:
+        duplicate_sources.append(loser_source)
+    custom["duplicate_sources"] = duplicate_sources[:12]
+    custom["display_collapsed_duplicates"] = len(duplicate_sources)
+    custom["confidence_reasons"] = sorted({
+        *custom.get("confidence_reasons", []),
+        *loser_custom.get("confidence_reasons", []),
+        "duplicate source collapsed",
+    })[:10]
+
+    warnings = sorted({*(merged.get("accuracy_warnings") or []), *(loser.get("accuracy_warnings") or [])})
+    merged["accuracy_warnings"] = warnings[:12]
+
+    images = []
+    seen = set()
+    for item in [merged, loser]:
+        for image in [item.get("thumbnail"), *(item.get("images") or [])]:
+            if not image or not _is_safe_public_asset_url(image):
+                continue
+            key = _canonical_url_key(image)
+            if key in seen:
+                continue
+            seen.add(key)
+            images.append(image)
+            if len(images) >= 8:
+                break
+    merged["images"] = images
+    merged["thumbnail"] = images[0] if images else ""
+    return merged
 
 
 def _extract_listing_products(html: str, url: str, product_name: str, limit: int = 5) -> list:
@@ -1612,6 +2107,8 @@ def _run_scrape_job(job_id: str, urls: list, product_name: str, region_meta: dic
             else:
                 failures.append(item)
 
+    raw_product_count = len(all_products)
+    all_products, display_dedupe = _dedupe_products_for_display(all_products)
     all_products.sort(
         key=lambda p: (
             p.get("custom_fields", {}).get("trust_score", 0),
@@ -1627,6 +2124,10 @@ def _run_scrape_job(job_id: str, urls: list, product_name: str, region_meta: dic
     market_summary["failure_count"] = len(failures)
     market_summary["failure_reasons"] = dict(Counter(item.get("status", "error") for item in failures))
     market_summary["region"] = region
+    market_summary["raw_product_count"] = raw_product_count
+    market_summary["collapsed_duplicates"] = display_dedupe.get("collapsed", 0)
+    market_summary["display_dedupe_groups"] = display_dedupe.get("groups", [])
+    market_summary["capability_count"] = len(CAPABILITY_CATALOG)
 
     # Store results
     scrape_results[job_id] = {
