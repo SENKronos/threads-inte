@@ -421,7 +421,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (data.status === "fetching") appendLog(`Fetching${domain}: ${data.url}`, "info");
         if (data.status === "extracting") appendLog(`Extracting: ${data.url}`, "info");
         if (data.status === "failed") appendLog(`Fetch failed: ${data.url}`, "error");
-        if (data.status === "no_product") appendLog(`No product data: ${data.url}`, "warn");
+        if (data.status === "no_product") appendLog(`Rejected/no verified product: ${data.url}${data.error ? ` | ${data.error}` : ""}`, "warn");
         if (data.status === "error") appendLog(data.error || `Error: ${data.url}`, "error");
         if (data.status === "finished") appendLog(`Finished ${data.domain || domainFromUrl(data.url)} in ${data.duration || "?"}s`, "success");
     }

@@ -1699,6 +1699,295 @@ button {
     font-size: 0.78rem;
 }
 
+/* CLI lab skin */
+:root {
+    --bg: #020403;
+    --surface: #050806;
+    --surface-2: #07110d;
+    --surface-3: #0b1a14;
+    --line: #1f6f4c;
+    --line-soft: #103a2a;
+    --text: #e9fff3;
+    --muted: #7ea58f;
+    --subtle: #577363;
+    --teal: #40ff9f;
+    --blue: #2db4ff;
+    --amber: #ffe36e;
+    --rose: #ff5573;
+    --green: #37ff75;
+    --violet: #78e4ff;
+    --shadow: none;
+}
+
+body[data-theme="aurora"],
+body[data-theme="graphite"],
+body[data-theme="laboratory"],
+body[data-theme="commando"] {
+    --bg: #020403;
+    --surface: #050806;
+    --surface-2: #07110d;
+    --surface-3: #0b1a14;
+    --line: #1f6f4c;
+    --line-soft: #103a2a;
+    --text: #e9fff3;
+    --muted: #7ea58f;
+    --subtle: #577363;
+    --teal: #40ff9f;
+    --blue: #2db4ff;
+    --amber: #ffe36e;
+    --rose: #ff5573;
+    --green: #37ff75;
+    --violet: #78e4ff;
+    --shadow: none;
+}
+
+body {
+    background:
+        radial-gradient(circle at 50% -10%, rgba(45, 180, 255, 0.12), transparent 28rem),
+        repeating-linear-gradient(0deg, rgba(64, 255, 159, 0.035) 0 1px, transparent 1px 28px),
+        repeating-linear-gradient(90deg, rgba(64, 255, 159, 0.025) 0 1px, transparent 1px 64px),
+        var(--bg);
+    font-family: "JetBrains Mono", "Consolas", monospace;
+}
+
+.ambient-scene span {
+    display: none;
+}
+
+.ambient-scene {
+    opacity: 0.34;
+    background:
+        repeating-linear-gradient(180deg, rgba(64, 255, 159, 0.06) 0 1px, transparent 1px 5px),
+        linear-gradient(120deg, transparent 0 42%, rgba(45, 180, 255, 0.08) 48%, transparent 55%);
+}
+
+.cinematic-overlay {
+    background: linear-gradient(180deg, rgba(0, 0, 0, 0.32), rgba(0, 0, 0, 0.8));
+}
+
+.scan-beam {
+    background: linear-gradient(100deg, transparent 36%, rgba(64, 255, 159, 0.14) 50%, transparent 64%);
+    animation-duration: 7s;
+}
+
+.lab-grid {
+    opacity: 0.42;
+}
+
+body::before,
+body::after {
+    animation: none;
+}
+
+.app-shell {
+    width: min(1560px, 100%);
+}
+
+.topbar {
+    padding: 14px 0;
+    border-bottom: 1px solid var(--line-soft);
+}
+
+.brand-mark {
+    width: 56px;
+    height: 56px;
+    padding: 3px;
+    border: 1px solid rgba(45, 180, 255, 0.75);
+    border-radius: 4px;
+    background: #000;
+    box-shadow: 0 0 18px rgba(45, 180, 255, 0.35);
+    animation: none;
+}
+
+.brand-mark img {
+    width: 100%;
+    height: 100%;
+    display: block;
+    object-fit: contain;
+}
+
+.brand h1::before {
+    content: "root@threads-inte:~$ ";
+    color: var(--teal);
+    font-size: 0.76rem;
+}
+
+.brand p {
+    color: var(--muted);
+}
+
+.top-metric,
+.mode-switch,
+.lab-ribbon div,
+.capability-panel,
+.query-panel,
+.workspace-panel,
+.dashboard,
+.stat-card,
+.insight-card,
+.quality-block,
+.product-card,
+.review-card,
+.detail-section,
+.osint-summary,
+.identity-graph-wrap,
+.report-panel,
+.osint-card,
+.table-wrapper,
+.result-item,
+.source-health-row,
+.finding-row,
+.fact-row,
+.toggle-line,
+.input-wrap input,
+.compact-select select,
+.theme-switcher select,
+.btn,
+.status-bar,
+.progress-log,
+.progress-bar-container,
+.toast,
+.detail-drawer,
+.raw-json {
+    border-radius: 2px;
+    box-shadow: none;
+}
+
+.query-panel,
+.workspace-panel,
+.dashboard,
+.capability-panel {
+    background:
+        linear-gradient(180deg, rgba(64, 255, 159, 0.035), transparent 64px),
+        rgba(2, 8, 5, 0.94);
+    border-color: var(--line-soft);
+}
+
+.query-panel::before,
+.workspace-panel::before,
+.dashboard::before,
+.capability-panel::before {
+    content: "[ terminal ]";
+    display: block;
+    margin: -8px -8px 12px;
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--line-soft);
+    color: var(--teal);
+    background: #030604;
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0;
+}
+
+.osint-console::before {
+    content: "[ terminal ]";
+    position: static;
+    display: block;
+    inset: auto;
+    margin: -8px -8px 12px;
+    padding: 6px 8px;
+    border: 0;
+    border-bottom: 1px solid var(--line-soft);
+    color: var(--teal);
+    background: #030604;
+    opacity: 1;
+    font-size: 0.72rem;
+    font-weight: 800;
+}
+
+.panel-heading h2::before,
+.subhead::before {
+    content: ">> ";
+    color: var(--teal);
+}
+
+.mode-button.active,
+.btn-primary {
+    color: #020403;
+    background: var(--teal);
+    box-shadow: 0 0 22px rgba(64, 255, 159, 0.2);
+}
+
+.btn-secondary,
+.top-metric,
+.input-wrap input,
+.compact-select select,
+.theme-switcher select,
+.toggle-line {
+    background: #030604;
+}
+
+.btn:hover:not(:disabled),
+.product-card:hover,
+.result-item:hover,
+.graph-node:hover {
+    transform: translateY(-1px);
+    border-color: var(--teal);
+    box-shadow: 0 0 18px rgba(64, 255, 159, 0.13);
+}
+
+.lab-ribbon div,
+.capability-chip,
+.quality-block,
+.stat-card,
+.insight-card {
+    background: #030604;
+    border-color: var(--line-soft);
+    animation: none;
+}
+
+.capability-chip strong,
+.quality-block strong,
+.stat-val,
+.insight-value {
+    color: #f2fff7;
+}
+
+.product-media {
+    background:
+        repeating-linear-gradient(45deg, rgba(64, 255, 159, 0.05) 0 1px, transparent 1px 12px),
+        #010201;
+}
+
+.product-card {
+    border-color: var(--line-soft);
+    background: #030604;
+}
+
+.product-domain,
+.eyebrow,
+.insight-title,
+.capability-chip span,
+.quality-block span {
+    color: var(--teal);
+}
+
+.data-table th {
+    background: #030604;
+    color: var(--teal);
+}
+
+.data-table td {
+    color: #d9ffe8;
+}
+
+.progress-log,
+.raw-json {
+    background: #010201;
+    color: #d9ffe8;
+    font-family: "JetBrains Mono", "Consolas", monospace;
+}
+
+.log-entry span::before {
+    content: "$ ";
+    color: var(--teal);
+}
+
+.badge {
+    border-radius: 2px;
+    background: #020403;
+}
+
 @media (max-width: 900px) {
     .topbar,
     .panel-heading,

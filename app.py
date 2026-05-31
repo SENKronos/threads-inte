@@ -487,6 +487,15 @@ STOPWORDS = {
     "the", "a", "an", "and", "or", "for", "with", "to", "of", "in", "on",
     "black", "white", "blue", "red", "green", "new", "sale", "official",
 }
+WEAK_PRODUCT_TOKENS = {
+    "shop", "store", "buy", "price", "online", "catalog", "category", "product",
+    "products", "search", "results", "shipping", "delivery", "free", "best",
+    "seller", "market", "marketplace", "page", "home",
+}
+PRODUCT_UNIT_TOKENS = {
+    "mm", "cm", "m", "meter", "metre", "meters", "metres", "kg", "g", "w",
+    "v", "amp", "amps", "pcs", "piece", "pack", "set",
+}
 
 
 def _rate_bucket_for_path(path: str) -> str:
@@ -1372,10 +1381,31 @@ def _tokenize_product_text(text: str) -> set:
     return normalized
 
 
-def _score_product_match(query: str, product: ProductData) -> float:
-    """Score how closely the extracted item appears to match the user's query."""
+def _critical_query_tokens(query: str) -> set:
+    tokens = _tokenize_product_text(query)
+    critical = {
+        token for token in tokens
+        if token not in WEAK_PRODUCT_TOKENS
+        and token not in PRODUCT_UNIT_TOKENS
+        and (any(ch.isdigit() for ch in token) or len(token) >= 4)
+    }
+    if len(critical) < 2:
+        critical = {token for token in tokens if token not in WEAK_PRODUCT_TOKENS and token not in PRODUCT_UNIT_TOKENS}
+    return critical
+
+
+def _product_match_breakdown(query: str, product: ProductData) -> dict:
+    """Return transparent match evidence instead of a single magic number."""
     if not query:
-        return 0.0
+        return {
+            "score": 0.0,
+            "coverage": 0.0,
+            "critical_coverage": 0.0,
+            "sequence": 0.0,
+            "matched_tokens": [],
+            "missing_critical_tokens": [],
+            "critical_tokens": [],
+        }
 
     query_norm = " ".join(sorted(_tokenize_product_text(query))) or query.lower().strip()
     candidates = [
@@ -1389,6 +1419,10 @@ def _score_product_match(query: str, product: ProductData) -> float:
     best_sequence = 0.0
     best_token_score = 0.0
     query_tokens = _tokenize_product_text(query)
+    critical_tokens = _critical_query_tokens(query)
+    best_candidate_tokens = set()
+    best_critical_coverage = 0.0
+    best_coverage = 0.0
 
     for candidate in candidates:
         if not candidate:
@@ -1401,29 +1435,62 @@ def _score_product_match(query: str, product: ProductData) -> float:
             overlap = len(query_tokens & candidate_tokens)
             jaccard = overlap / len(query_tokens | candidate_tokens)
             coverage = overlap / len(query_tokens)
-            best_token_score = max(best_token_score, (jaccard * 0.45) + (coverage * 0.55))
+            critical_coverage = (
+                len(critical_tokens & candidate_tokens) / len(critical_tokens)
+                if critical_tokens else coverage
+            )
+            token_score = (jaccard * 0.25) + (coverage * 0.35) + (critical_coverage * 0.40)
+            if token_score > best_token_score:
+                best_token_score = token_score
+                best_candidate_tokens = candidate_tokens
+                best_critical_coverage = critical_coverage
+                best_coverage = coverage
 
     sku_bonus = 0.0
     if product.sku and product.sku.lower() in query.lower():
         sku_bonus = 0.15
 
-    return round(min(1.0, max(best_sequence, best_token_score) + sku_bonus), 3)
+    exact_bonus = 0.0
+    query_compact = re.sub(r"[^a-z0-9]+", "", query.lower())
+    candidate_compact = re.sub(r"[^a-z0-9]+", "", " ".join(str(c or "") for c in candidates).lower())
+    if query_compact and query_compact in candidate_compact:
+        exact_bonus = 0.18
+
+    score = min(1.0, max(best_sequence * 0.92, best_token_score) + sku_bonus + exact_bonus)
+    missing = sorted(critical_tokens - best_candidate_tokens)
+    matched = sorted(query_tokens & best_candidate_tokens)
+    return {
+        "score": round(score, 3),
+        "coverage": round(best_coverage, 3),
+        "critical_coverage": round(best_critical_coverage, 3),
+        "sequence": round(best_sequence, 3),
+        "matched_tokens": matched[:24],
+        "missing_critical_tokens": missing[:24],
+        "critical_tokens": sorted(critical_tokens)[:24],
+    }
+
+
+def _score_product_match(query: str, product: ProductData) -> float:
+    """Score how closely the extracted item appears to match the user's query."""
+    return _product_match_breakdown(query, product)["score"]
 
 
 def _annotate_product_quality(product: ProductData, query: str):
     """Attach match and trust signals before returning data to the GUI."""
     _normalize_product_media(product)
-    product.match_score = _score_product_match(query, product)
+    breakdown = _product_match_breakdown(query, product)
+    product.match_score = breakdown["score"]
 
     reasons = []
-    if query and product.match_score < 0.32:
-        product.accuracy_warnings.append("Low match to requested product name")
-        reasons.append("weak query match")
-    elif query and product.match_score < 0.55:
-        product.accuracy_warnings.append("Partial match to requested product name")
-        reasons.append("partial query match")
+    critical_coverage = breakdown.get("critical_coverage", 0)
+    if query and product.match_score < 0.42:
+        product.accuracy_warnings.append("Rejected-grade match to requested product name")
+        reasons.append("weak query/model-token match")
+    elif query and (product.match_score < 0.64 or critical_coverage < 0.58):
+        product.accuracy_warnings.append("Needs review: partial model-token match")
+        reasons.append("partial query/model-token match")
     elif query:
-        reasons.append("query tokens matched")
+        reasons.append("query/model tokens matched")
 
     if product.price_value:
         reasons.append("normalized price")
@@ -1437,33 +1504,98 @@ def _annotate_product_quality(product: ProductData, query: str):
         reasons.append("review signals captured")
     if product.field_sources:
         reasons.append("field-source map available")
+    if breakdown.get("missing_critical_tokens"):
+        reasons.append(f"missing tokens: {', '.join(breakdown['missing_critical_tokens'][:5])}")
 
     completeness = product.completeness_score()
     data_quality = max(product.quality_score or 0, product.extraction_confidence or 0, completeness)
-    trust_score = (data_quality * 0.55) + (product.match_score * 0.45)
-    if query and product.match_score < 0.32:
-        trust_score -= 0.18
-    elif query and product.match_score < 0.55:
-        trust_score -= 0.08
+    trust_score = (data_quality * 0.42) + (product.match_score * 0.40) + (critical_coverage * 0.18)
+    if query and (product.match_score < 0.42 or critical_coverage < 0.35):
+        trust_score -= 0.30
+    elif query and (product.match_score < 0.64 or critical_coverage < 0.58):
+        trust_score -= 0.14
     trust_score = round(max(0.0, min(1.0, trust_score)), 3)
 
     evidence_count = len(reasons)
-    if trust_score >= 0.82 and evidence_count >= 4:
+    if trust_score >= 0.84 and product.match_score >= 0.74 and critical_coverage >= 0.72 and evidence_count >= 4:
         grade = "A"
-    elif trust_score >= 0.68 and evidence_count >= 3:
+    elif trust_score >= 0.70 and product.match_score >= 0.62 and critical_coverage >= 0.55 and evidence_count >= 3:
         grade = "B"
-    elif trust_score >= 0.52:
+    elif trust_score >= 0.52 and product.match_score >= 0.44:
         grade = "C"
     else:
         grade = "D"
 
     product.custom_fields["trust_score"] = trust_score
     product.custom_fields["data_grade"] = grade
+    product.custom_fields["match_breakdown"] = breakdown
     product.custom_fields["field_coverage"] = completeness
     product.custom_fields["evidence_count"] = evidence_count
     product.custom_fields["confidence_reasons"] = reasons[:8]
     product.custom_fields["accuracy_methods"] = ACCURACY_LAYERS[:]
     product.custom_fields["needs_review"] = grade in ("C", "D") or bool(product.accuracy_warnings)
+
+
+def _product_rejection_reasons(product: ProductData, query: str) -> list:
+    """Hard gate noisy extractions so wrong data does not look authoritative."""
+    reasons = []
+    custom = product.custom_fields or {}
+    breakdown = custom.get("match_breakdown") or _product_match_breakdown(query, product)
+    critical = breakdown.get("critical_tokens") or []
+    missing = breakdown.get("missing_critical_tokens") or []
+    match_score = float(product.match_score or 0)
+    critical_coverage = float(breakdown.get("critical_coverage", 0) or 0)
+    evidence_count = int(custom.get("evidence_count", 0) or 0)
+    has_trade_signal = bool(product.price_value or product.sku or product.product_id or product.raw_json_ld)
+
+    if query and len(critical) >= 3 and critical_coverage < 0.50:
+        reasons.append(f"critical model tokens missing: {', '.join(missing[:6])}")
+    if query and match_score < 0.42:
+        reasons.append("query match below publish threshold")
+    if not has_trade_signal and evidence_count < 3:
+        reasons.append("not enough product evidence")
+    if product.price_value and product.price_value <= 0:
+        reasons.append("invalid price value")
+    if product.name and len(_tokenize_product_text(product.name)) <= 1 and not product.sku:
+        reasons.append("name is too vague")
+    return reasons
+
+
+def _is_verified_product_candidate(product: ProductData, query: str) -> bool:
+    reasons = _product_rejection_reasons(product, query)
+    if reasons:
+        product.custom_fields["verification_status"] = "rejected"
+        product.custom_fields["rejection_reasons"] = reasons
+        for reason in reasons:
+            warning = f"Verification rejected: {reason}"
+            if warning not in product.accuracy_warnings:
+                product.accuracy_warnings.append(warning)
+        return False
+    product.custom_fields["verification_status"] = "accepted"
+    return True
+
+
+def _is_verified_product_dict(product: dict, query: str) -> bool:
+    data = ProductData()
+    for key, value in product.items():
+        if hasattr(data, key):
+            setattr(data, key, value)
+    if not data.custom_fields:
+        data.custom_fields = product.get("custom_fields", {})
+    data.match_score = product.get("match_score", 0)
+    data.quality_score = product.get("quality_score", product.get("extraction_confidence", 0))
+    data.extraction_confidence = product.get("extraction_confidence", data.quality_score)
+    reasons = _product_rejection_reasons(data, query)
+    if reasons:
+        product.setdefault("custom_fields", {})["verification_status"] = "rejected"
+        product.setdefault("custom_fields", {})["rejection_reasons"] = reasons
+        product.setdefault("accuracy_warnings", []).extend(
+            warning for warning in (f"Verification rejected: {reason}" for reason in reasons)
+            if warning not in product.get("accuracy_warnings", [])
+        )
+        return False
+    product.setdefault("custom_fields", {})["verification_status"] = "accepted"
+    return True
 
 
 def _build_market_summary(products: list) -> dict:
@@ -1615,9 +1747,10 @@ def _annotate_market_signals(products: list) -> dict:
         if is_outlier and "Price is an outlier versus other sources" not in warnings:
             warnings.append("Price is an outlier versus other sources")
 
-        if trust >= 0.78 and match >= 0.68 and quality >= 0.68 and not is_outlier:
+        critical_coverage = float(custom.get("match_breakdown", {}).get("critical_coverage", 0) or 0)
+        if trust >= 0.82 and match >= 0.72 and critical_coverage >= 0.70 and quality >= 0.64 and not is_outlier:
             custom["correctness_verdict"] = "verified"
-        elif trust >= 0.58 and match >= 0.45:
+        elif trust >= 0.60 and match >= 0.50 and critical_coverage >= 0.45:
             custom["correctness_verdict"] = "review"
         else:
             custom["correctness_verdict"] = "weak"
@@ -1901,6 +2034,8 @@ def _extract_listing_products(html: str, url: str, product_name: str, limit: int
         if not product.name:
             continue
         _annotate_product_quality(product, product_name)
+        if not _is_verified_product_candidate(product, product_name):
+            continue
         product.custom_fields["listing_source"] = url
         product.custom_fields["listing_card"] = True
         products.append(product.to_dict())
@@ -1995,6 +2130,16 @@ def _scrape_one_url(url_info, product_name: str, config: ScraperConfig, q: Queue
             }
 
         _annotate_product_quality(product, product_name)
+        if not _is_verified_product_candidate(product, product_name):
+            return {
+                "status": "no_product",
+                "url": url,
+                "domain": domain,
+                "http_status": status_code,
+                "duration": round(time.time() - started, 2),
+                "content_length": len(html or ""),
+                "error": "; ".join(product.custom_fields.get("rejection_reasons", [])) or "verification rejected",
+            }
         product.custom_fields["http_status"] = status_code
         product.custom_fields["fetch_seconds"] = round(time.time() - started, 2)
         product.custom_fields["content_length"] = len(html or "")

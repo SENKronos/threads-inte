@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="title desc">
+  <title id="title">Aegis TechForge Shield</title>
+  <desc id="desc">Shield emblem with metallic AT monogram and blue circuit glow.</desc>
+  <defs>
+    <linearGradient id="steel" x1="42" y1="16" x2="214" y2="238" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#f8fbff"/>
+      <stop offset="0.34" stop-color="#8ba1b7"/>
+      <stop offset="0.64" stop-color="#111927"/>
+      <stop offset="1" stop-color="#eaf3ff"/>
+    </linearGradient>
+    <linearGradient id="blue" x1="128" y1="32" x2="128" y2="226" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#47c7ff"/>
+      <stop offset="0.52" stop-color="#006eff"/>
+      <stop offset="1" stop-color="#7df9ff"/>
+    </linearGradient>
+    <radialGradient id="core" cx="50%" cy="76%" r="38%">
+      <stop offset="0" stop-color="#f6ffff"/>
+      <stop offset="0.18" stop-color="#53d8ff"/>
+      <stop offset="0.48" stop-color="#006eff"/>
+      <stop offset="1" stop-color="#020713" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="glow" x="-35%" y="-35%" width="170%" height="170%">
+      <feGaussianBlur stdDeviation="3" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+  <rect width="256" height="256" fill="#03060d"/>
+  <path d="M128 14 218 48v68c0 62-37 104-90 126C75 220 38 178 38 116V48Z" fill="#07111f" stroke="url(#steel)" stroke-width="12"/>
+  <path d="M128 30 202 58v58c0 52-30 86-74 106-44-20-74-54-74-106V58Z" fill="#020817" stroke="url(#blue)" stroke-width="5" filter="url(#glow)"/>
+  <path d="M61 144h18v-24m0 0h12m-12 0V87m0 0a7 7 0 1 0-1 0m99 57h-18v-24m0 0h-12m12 0V87m0 0a7 7 0 1 1 1 0M76 171h24m56 0h24M91 184h74" fill="none" stroke="#0aa7ff" stroke-width="5" stroke-linecap="round" opacity=".85"/>
+  <path d="M48 214h160" stroke="#123456" stroke-width="10" opacity=".7"/>
+  <path d="M76 156 128 48l52 108h-30l-10-22h-24l10-24h3l-1-2-22 48Z" fill="url(#steel)" stroke="#f7fbff" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M90 146h76v25h-25v42h-26v-42H90Z" fill="url(#blue)" stroke="#8ee8ff" stroke-width="3" filter="url(#glow)"/>
+  <circle cx="128" cy="197" r="33" fill="url(#core)" filter="url(#glow)"/>
+  <path d="M84 217c20 13 68 13 88 0l-16 22c-18 7-38 7-56 0Z" fill="url(#steel)" stroke="#d9e8f7" stroke-width="3"/>
+</svg>
