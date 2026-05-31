@@ -123,6 +123,7 @@ CAPABILITY_CATALOG = [
     {"group": "Extraction", "name": "Image sanitization", "status": "active"},
     {"group": "Extraction", "name": "Field-source evidence map", "status": "active"},
     {"group": "Verification", "name": "Product query match scoring", "status": "active"},
+    {"group": "Verification", "name": "Strict publish threshold", "status": "active"},
     {"group": "Verification", "name": "Trust score fusion", "status": "active"},
     {"group": "Verification", "name": "Data completeness grading", "status": "active"},
     {"group": "Verification", "name": "Confidence reason trails", "status": "active"},
@@ -135,6 +136,7 @@ CAPABILITY_CATALOG = [
     {"group": "OSINT", "name": "Maigret public profile scan", "status": "active"},
     {"group": "OSINT", "name": "Sherlock public profile scan", "status": "active"},
     {"group": "OSINT", "name": "Engine overlap confidence boost", "status": "active"},
+    {"group": "OSINT", "name": "Passive candidate source map", "status": "active"},
     {"group": "OSINT", "name": "Identity graph rendering", "status": "active"},
     {"group": "Operations", "name": "HTML analyst report export", "status": "active"},
     {"group": "Operations", "name": "In-memory resource guardrails", "status": "active"},
@@ -692,6 +694,7 @@ OSINT_PROFILE_SETTINGS = {
     "quick": {"top_sites": 50, "timeout": 8, "connections": 12, "sherlock_sites": 18},
     "balanced": {"top_sites": 150, "timeout": 12, "connections": 18, "sherlock_sites": 48},
     "deep": {"top_sites": 400, "timeout": 16, "connections": 24, "sherlock_sites": 120},
+    "reconmax": {"top_sites": 900, "timeout": 18, "connections": 28, "sherlock_sites": 260},
 }
 OSINT_ENGINE_ALIASES = {
     "maigret": "maigret",
@@ -705,6 +708,81 @@ SHERLOCK_PRIORITY_SITES = [
     "Flickr", "Vimeo", "SoundCloud", "Spotify", "Bandcamp", "DeviantART",
     "ArtStation", "Behance", "Dribbble", "Kaggle", "Docker Hub", "NPM",
     "PyPI", "Replit.com", "Codeberg", "BuyMeACoffee", "ProductHunt",
+]
+PUBLIC_OSINT_PROFILE_TEMPLATES = [
+    ("GitHub", "https://github.com/{username}", "code"),
+    ("GitLab", "https://gitlab.com/{username}", "code"),
+    ("Bitbucket", "https://bitbucket.org/{username}", "code"),
+    ("Codeberg", "https://codeberg.org/{username}", "code"),
+    ("Gitee", "https://gitee.com/{username}", "code"),
+    ("SourceHut", "https://sr.ht/~{username}/", "code"),
+    ("NPM", "https://www.npmjs.com/~{username}", "package"),
+    ("PyPI", "https://pypi.org/user/{username}/", "package"),
+    ("RubyGems", "https://rubygems.org/profiles/{username}", "package"),
+    ("Docker Hub", "https://hub.docker.com/u/{username}", "package"),
+    ("Packagist", "https://packagist.org/users/{username}/", "package"),
+    ("Kaggle", "https://www.kaggle.com/{username}", "data"),
+    ("Hugging Face", "https://huggingface.co/{username}", "ai"),
+    ("Replicate", "https://replicate.com/{username}", "ai"),
+    ("Replit", "https://replit.com/@{username}", "code"),
+    ("Stack Overflow", "https://stackoverflow.com/users/{username}", "forum"),
+    ("Hacker News", "https://news.ycombinator.com/user?id={username}", "forum"),
+    ("Lobsters", "https://lobste.rs/u/{username}", "forum"),
+    ("Reddit", "https://www.reddit.com/user/{username}/", "social"),
+    ("Lemmy", "https://lemmy.world/u/{username}", "social"),
+    ("Twitter/X", "https://x.com/{username}", "social"),
+    ("Bluesky", "https://bsky.app/profile/{username}.bsky.social", "social"),
+    ("Mastodon Social", "https://mastodon.social/@{username}", "social"),
+    ("Threads", "https://www.threads.net/@{username}", "social"),
+    ("Instagram", "https://www.instagram.com/{username}/", "social"),
+    ("TikTok", "https://www.tiktok.com/@{username}", "social"),
+    ("Facebook", "https://www.facebook.com/{username}", "social"),
+    ("VK", "https://vk.com/{username}", "social"),
+    ("Telegram", "https://t.me/{username}", "messaging"),
+    ("YouTube", "https://www.youtube.com/@{username}", "media"),
+    ("Twitch", "https://www.twitch.tv/{username}", "media"),
+    ("Kick", "https://kick.com/{username}", "media"),
+    ("Vimeo", "https://vimeo.com/{username}", "media"),
+    ("SoundCloud", "https://soundcloud.com/{username}", "media"),
+    ("Spotify", "https://open.spotify.com/user/{username}", "media"),
+    ("Bandcamp", "https://bandcamp.com/{username}", "media"),
+    ("Medium", "https://medium.com/@{username}", "publishing"),
+    ("Substack", "https://{username}.substack.com", "publishing"),
+    ("Dev.to", "https://dev.to/{username}", "publishing"),
+    ("Hashnode", "https://hashnode.com/@{username}", "publishing"),
+    ("Buy Me A Coffee", "https://www.buymeacoffee.com/{username}", "creator"),
+    ("Patreon", "https://www.patreon.com/{username}", "creator"),
+    ("Ko-fi", "https://ko-fi.com/{username}", "creator"),
+    ("Product Hunt", "https://www.producthunt.com/@{username}", "startup"),
+    ("AngelList", "https://wellfound.com/u/{username}", "startup"),
+    ("LinkedIn", "https://www.linkedin.com/in/{username}/", "professional"),
+    ("Keybase", "https://keybase.io/{username}", "identity"),
+    ("About.me", "https://about.me/{username}", "identity"),
+    ("Linktree", "https://linktr.ee/{username}", "identity"),
+    ("Carrd", "https://{username}.carrd.co", "identity"),
+    ("Behance", "https://www.behance.net/{username}", "design"),
+    ("Dribbble", "https://dribbble.com/{username}", "design"),
+    ("ArtStation", "https://www.artstation.com/{username}", "design"),
+    ("DeviantArt", "https://www.deviantart.com/{username}", "design"),
+    ("Flickr", "https://www.flickr.com/people/{username}/", "media"),
+    ("Pinterest", "https://www.pinterest.com/{username}/", "social"),
+    ("Steam", "https://steamcommunity.com/id/{username}", "gaming"),
+    ("Roblox", "https://www.roblox.com/users/profile?username={username}", "gaming"),
+    ("Minecraft NameMC", "https://namemc.com/profile/{username}", "gaming"),
+    ("Chess.com", "https://www.chess.com/member/{username}", "gaming"),
+    ("Lichess", "https://lichess.org/@/{username}", "gaming"),
+    ("TryHackMe", "https://tryhackme.com/p/{username}", "cyber"),
+    ("Hack The Box", "https://app.hackthebox.com/profile/{username}", "cyber"),
+    ("HackerOne", "https://hackerone.com/{username}", "cyber"),
+    ("Bugcrowd", "https://bugcrowd.com/{username}", "cyber"),
+    ("Intigriti", "https://app.intigriti.com/profile/{username}", "cyber"),
+    ("OpenBugBounty", "https://www.openbugbounty.org/researchers/{username}/", "cyber"),
+    ("CTFtime", "https://ctftime.org/team/{username}", "cyber"),
+    ("LeetCode", "https://leetcode.com/{username}/", "code"),
+    ("Codeforces", "https://codeforces.com/profile/{username}", "code"),
+    ("HackerRank", "https://www.hackerrank.com/{username}", "code"),
+    ("HackerEarth", "https://www.hackerearth.com/@{username}", "code"),
+    ("Topcoder", "https://www.topcoder.com/members/{username}", "code"),
 ]
 
 
@@ -1050,15 +1128,20 @@ def _parse_fused_osint_reports(report_dir: str, usernames: list, engines: list) 
         countries.update(identity["country_counts"])
         categories.update(identity["tag_counts"])
         engine_counts.update(identity.get("engine_counts", {}))
+    candidate_count = sum(item.get("candidate_count", 0) for item in identities)
+    confirmed_urls = sum(len(item.get("confirmed_urls", [])) for item in identities)
 
     return {
         "summary": {
             "claimed": claimed,
+            "candidate_count": candidate_count,
+            "confirmed_urls": confirmed_urls,
             "data_points": data_points,
             "sites_scanned": sites_scanned,
             "country_counts": dict(countries.most_common(10)),
-            "tag_counts": dict(categories.most_common(12)),
+            "tag_counts": dict(categories.most_common(14)),
             "engine_counts": dict(engine_counts),
+            "source_map_size": len(PUBLIC_OSINT_PROFILE_TEMPLATES),
         },
         "identities": identities,
         "reports": reports,
@@ -1169,17 +1252,60 @@ def _merge_osint_identities(usernames: list, engine_results: dict) -> list:
                 engine_counts[engine] += 1
             tag_counts.update(finding.get("tags", []))
 
+        candidates = _build_public_osint_candidates(username, findings)
+        candidate_tags = Counter(item.get("category", "candidate") for item in candidates)
+        tag_counts.update(candidate_tags)
+
         merged.append({
             "username": username,
             "claimed_count": len(findings),
+            "candidate_count": len(candidates),
             "site_count": scanned or len(findings),
             "data_point_count": sum(item.get("data_point_count", 0) for item in findings),
             "country_counts": dict(country_counts.most_common(8)),
             "tag_counts": dict(tag_counts.most_common(10)),
             "engine_counts": dict(engine_counts),
             "findings": findings,
+            "candidate_profiles": candidates,
+            "confirmed_urls": sorted({_canonical_url_key(item.get("url", "")) for item in findings if item.get("url")})[:200],
         })
     return merged
+
+
+def _build_public_osint_candidates(username: str, findings: list) -> list:
+    """Create a passive public profile map. These are leads, not confirmed hits."""
+    confirmed = {
+        _canonical_url_key(item.get("url", ""))
+        for item in findings
+        if item.get("url")
+    }
+    confirmed_domains = {
+        _safe_domain(item.get("url", ""))
+        for item in findings
+        if item.get("url")
+    }
+    candidates = []
+    for site, pattern, category in PUBLIC_OSINT_PROFILE_TEMPLATES:
+        url = pattern.format(username=username)
+        key = _canonical_url_key(url)
+        domain = _safe_domain(url)
+        if key in confirmed:
+            continue
+        priority = 0.34
+        if domain in confirmed_domains:
+            priority += 0.18
+        if category in {"code", "cyber", "identity"}:
+            priority += 0.05
+        candidates.append({
+            "site": site,
+            "url": url,
+            "category": category,
+            "status": "candidate",
+            "confidence": round(min(0.55, priority), 3),
+            "reason": "Generated from a public username URL pattern. Open manually or run engines to confirm.",
+        })
+    candidates.sort(key=lambda item: (item["confidence"], item["category"], item["site"]), reverse=True)
+    return candidates[:120]
 
 
 def _osint_finding_key(finding: dict) -> str:
@@ -2268,6 +2394,11 @@ def _run_scrape_job(job_id: str, urls: list, product_name: str, region_meta: dic
     market_summary["worker_count"] = worker_count
     market_summary["failure_count"] = len(failures)
     market_summary["failure_reasons"] = dict(Counter(item.get("status", "error") for item in failures))
+    market_summary["rejection_reasons"] = dict(Counter(
+        item.get("error", "unverified/no product")
+        for item in failures
+        if item.get("status") in ("no_product", "failed", "error") and item.get("error")
+    ).most_common(10))
     market_summary["region"] = region
     market_summary["raw_product_count"] = raw_product_count
     market_summary["collapsed_duplicates"] = display_dedupe.get("collapsed", 0)

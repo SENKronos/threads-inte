@@ -71,6 +71,7 @@ document.addEventListener("DOMContentLoaded", () => {
         osintGraph: document.getElementById("osintGraph"),
         osintReports: document.getElementById("osintReports"),
         osintFindings: document.getElementById("osintFindings"),
+        osintCandidates: document.getElementById("osintCandidates"),
     };
 
     const state = {
@@ -155,7 +156,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     function renderCapabilities() {
-        const items = state.capabilities.slice(0, 30);
+        const items = state.capabilities;
         els.capabilityGrid.innerHTML = items.map((item, index) => `
             <div class="capability-chip" style="--chip-index:${index}">
                 <span>${escapeHtml(item.group || "Module")}</span>
@@ -495,11 +496,13 @@ document.addEventListener("DOMContentLoaded", () => {
         const currencies = summary.currency_counts || {};
         const brands = summary.brand_counts || {};
         const availability = summary.availability_counts || {};
+        const rejectionReasons = summary.rejection_reasons || {};
         els.qualityGrid.innerHTML = [
             qualityBlock("Data Grades", compactCounts(grades, "No grades")),
             qualityBlock("Currencies", compactCounts(currencies, "No currency")),
             qualityBlock("Brands", compactCounts(brands, "No brand")),
             qualityBlock("Availability", compactCounts(availability, "No availability")),
+            qualityBlock("Rejected Noise", compactCounts(rejectionReasons, "No rejected noise")),
             qualityBlock("Accuracy Layers", `${(summary.accuracy_layers || []).length || 0} active`),
             qualityBlock("Media", `${summary.image_count || 0} image-backed results`),
         ].join("");
@@ -936,6 +939,7 @@ document.addEventListener("DOMContentLoaded", () => {
         els.osintGraph.innerHTML = "";
         els.osintReports.innerHTML = "";
         els.osintFindings.innerHTML = "";
+        els.osintCandidates.innerHTML = "";
         els.osintSummary.innerHTML = `
             <div class="subhead">Mission Signals</div>
             <div class="mission-placeholder">Awaiting run.</div>
@@ -1061,9 +1065,11 @@ document.addEventListener("DOMContentLoaded", () => {
         els.osintResultsSection.style.display = "block";
         els.osintStatsRow.innerHTML = [
             statCard(identities.length, "Identity targets"),
-            statCard(summary.claimed || 0, "Claimed profiles"),
+            statCard(summary.claimed || 0, "Confirmed profiles"),
+            statCard(summary.candidate_count || 0, "Passive candidates"),
             statCard(summary.data_points || 0, "Extracted data points"),
             statCard(summary.sites_scanned || 0, "Sites confirmed"),
+            statCard(summary.source_map_size || 0, "Mapped platforms"),
             statCard(formatDuration(data.duration_seconds), "Runtime"),
             statCard((data.reports || []).length, "Generated reports"),
             statCard(data.profile || "balanced", "Scan profile"),
@@ -1072,6 +1078,7 @@ document.addEventListener("DOMContentLoaded", () => {
         renderOsintMission(data);
         renderOsintGraph(data);
         renderOsintFindings(data);
+        renderOsintCandidates(data);
         renderOsintReports(data);
         updateTopMetrics();
         refreshIcons();
@@ -1089,6 +1096,8 @@ document.addEventListener("DOMContentLoaded", () => {
                 ${factRow("Engines", (data.engines || []).join(" + ") || data.runner || "fusion")}
                 ${factRow("Runners", Object.entries(data.runners || {}).map(([name, kind]) => `${name}:${kind}`).join(" | ") || data.runner || "pending")}
                 ${factRow("Claimed", summary.claimed || 0)}
+                ${factRow("Passive Candidates", summary.candidate_count || 0)}
+                ${factRow("Mapped Platforms", summary.source_map_size || 0)}
                 ${factRow("Data Points", summary.data_points || 0)}
             </div>
             <div class="mission-block">
@@ -1125,7 +1134,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     <div class="graph-node identity-node">
                         <i data-lucide="user-round-search"></i>
                         <strong>@${escapeHtml(identity.username)}</strong>
-                        <span>${identity.claimed_count || 0} profiles</span>
+                        <span>${identity.claimed_count || 0} confirmed | ${identity.candidate_count || 0} candidates</span>
                     </div>
                 `).join("")}
             </div>
@@ -1161,6 +1170,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     </div>
                     <div class="signal-row">
                         <span class="badge source">${identity.data_point_count || 0} data points</span>
+                        <span class="badge">${identity.candidate_count || 0} candidates</span>
                         <span class="badge">${identity.site_count || 0} scanned sites</span>
                         ${countChips(identity.engine_counts, "")}
                         ${countChips(identity.country_counts, "")}
@@ -1171,6 +1181,47 @@ document.addEventListener("DOMContentLoaded", () => {
                 </article>
             `;
         }).join("");
+    }
+
+    function renderOsintCandidates(data) {
+        const identities = data.identities || [];
+        const cards = identities.map((identity) => {
+            const grouped = {};
+            (identity.candidate_profiles || []).forEach((candidate) => {
+                const key = candidate.category || "candidate";
+                if (!grouped[key]) grouped[key] = [];
+                grouped[key].push(candidate);
+            });
+            const groups = Object.entries(grouped).slice(0, 12);
+            return `
+                <article class="osint-card">
+                    <div class="osint-card-head">
+                        <div>
+                            <p class="eyebrow">Passive Map</p>
+                            <h3>@${escapeHtml(identity.username)}</h3>
+                        </div>
+                        <span class="badge warn">${identity.candidate_count || 0} unconfirmed</span>
+                    </div>
+                    <p class="candidate-note">Generated public profile leads. These are not confirmed accounts until an engine or human review verifies them.</p>
+                    <div class="candidate-groups">
+                        ${groups.map(([category, items]) => `
+                            <div class="candidate-group">
+                                <strong>${escapeHtml(category)} (${items.length})</strong>
+                                <div class="candidate-links">
+                                    ${items.slice(0, 10).map((item) => `
+                                        <a href="${escapeAttr(safeUrl(item.url))}" target="_blank" rel="noreferrer">
+                                            <span>${escapeHtml(item.site)}</span>
+                                            <small>${formatPercent(item.confidence || 0)}</small>
+                                        </a>
+                                    `).join("")}
+                                </div>
+                            </div>
+                        `).join("") || '<div class="mission-placeholder">No passive candidates generated.</div>'}
+                    </div>
+                </article>
+            `;
+        });
+        els.osintCandidates.innerHTML = cards.join("");
     }
 
     function osintFindingRow(finding) {

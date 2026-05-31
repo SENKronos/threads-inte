@@ -826,6 +826,77 @@ button {
     padding: 12px;
 }
 
+.osint-candidates {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+    gap: 12px;
+    padding: 12px;
+}
+
+.candidate-note {
+    margin: 10px 0 0;
+    color: var(--muted);
+    font-size: 0.78rem;
+    line-height: 1.45;
+}
+
+.candidate-groups {
+    display: grid;
+    gap: 10px;
+    margin-top: 12px;
+}
+
+.candidate-group {
+    border: 1px solid var(--line-soft);
+    border-radius: 8px;
+    background: rgba(5, 8, 6, 0.82);
+    overflow: hidden;
+}
+
+.candidate-group > strong {
+    display: block;
+    padding: 9px 10px;
+    border-bottom: 1px solid var(--line-soft);
+    color: var(--teal);
+    font-size: 0.82rem;
+    text-transform: uppercase;
+}
+
+.candidate-links {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 1px;
+    background: var(--line-soft);
+}
+
+.candidate-links a {
+    min-width: 0;
+    min-height: 38px;
+    padding: 8px 9px;
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    color: var(--text);
+    background: var(--surface-2);
+    text-decoration: none;
+    font-size: 0.78rem;
+}
+
+.candidate-links a:hover {
+    color: var(--teal);
+}
+
+.candidate-links span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.candidate-links small {
+    color: var(--muted);
+}
+
 .osint-card {
     padding: 13px;
 }
