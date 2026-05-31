@@ -131,6 +131,14 @@
                         <input type="text" id="currencyInput" placeholder="MMK, JPY, CNY">
                     </label>
                     <label class="compact-select">
+                        <span>Confidence</span>
+                        <select id="confidenceSelect">
+                            <option value="balanced" selected>Balanced</option>
+                            <option value="strict">Strict</option>
+                            <option value="explore">Explore</option>
+                        </select>
+                    </label>
+                    <label class="compact-select">
                         <span>Depth</span>
                         <select id="maxResultsSelect">
                             <option value="10">10</option>
@@ -285,10 +293,10 @@
                     <label class="compact-select">
                         <span>Profile</span>
                         <select id="osintProfile">
-                            <option value="quick">Quick</option>
-                            <option value="balanced" selected>Balanced</option>
-                            <option value="deep">Deep</option>
-                            <option value="reconmax">Recon Max</option>
+                            <option value="quick">Quick 80/30</option>
+                            <option value="balanced" selected>Balanced 250/80</option>
+                            <option value="deep">Deep 650/180</option>
+                            <option value="reconmax">Recon Max 1200/360</option>
                         </select>
                     </label>
                     <div class="engine-toggle-group" aria-label="OSINT engines">
@@ -352,8 +360,14 @@
                         <div id="osintFindings" class="osint-findings"></div>
                     </div>
                     <div class="detail-section osint-candidates-section">
-                        <div class="subhead">Passive Candidate Map</div>
-                        <div id="osintCandidates" class="osint-candidates"></div>
+                        <div class="subhead subhead-action">
+                            <span>Passive Candidate Map</span>
+                            <button id="toggleCandidatesBtn" class="btn btn-secondary btn-compact" type="button">
+                                <i data-lucide="eye"></i>
+                                <span>Show Leads</span>
+                            </button>
+                        </div>
+                        <div id="osintCandidates" class="osint-candidates" hidden></div>
                     </div>
                 </div>
             </section>

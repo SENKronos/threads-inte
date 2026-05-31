@@ -107,6 +107,35 @@ ACCURACY_LAYERS = [
     "source-health scoring",
     "evidence coverage grading",
 ]
+VERIFICATION_PROFILES = {
+    "strict": {
+        "label": "Strict",
+        "min_match": 0.50,
+        "min_critical": 0.54,
+        "min_evidence": 3,
+        "review_match": 0.66,
+        "review_critical": 0.60,
+        "allow_raw": False,
+    },
+    "balanced": {
+        "label": "Balanced",
+        "min_match": 0.24,
+        "min_critical": 0.24,
+        "min_evidence": 2,
+        "review_match": 0.54,
+        "review_critical": 0.45,
+        "allow_raw": False,
+    },
+    "explore": {
+        "label": "Explore",
+        "min_match": 0.0,
+        "min_critical": 0.0,
+        "min_evidence": 1,
+        "review_match": 0.40,
+        "review_critical": 0.30,
+        "allow_raw": True,
+    },
+}
 CAPABILITY_CATALOG = [
     {"group": "Acquisition", "name": "Regional marketplace routing", "status": "active"},
     {"group": "Acquisition", "name": "Country and currency query expansion", "status": "active"},
@@ -261,6 +290,7 @@ def api_scrape():
         "region": data.get("region", "GLOBAL"),
         "custom_country": data.get("custom_country", ""),
         "custom_currency": data.get("custom_currency", ""),
+        "verification_mode": _normalize_verification_mode(data.get("verification_mode", "balanced")),
     }
 
     if not urls:
@@ -408,7 +438,7 @@ def api_osint_start():
     if not data.get("authorized", False):
         return jsonify({"error": "Confirm that this is authorized public OSINT research."}), 400
 
-    profile = data.get("profile", "balanced")
+    profile = _normalize_osint_profile(data.get("profile", "balanced"))
     tags = _sanitize_osint_tags(data.get("tags", ""))
     no_extracting = bool(data.get("no_extracting", False))
     engines = _normalize_osint_engines(data.get("engines"))
@@ -691,15 +721,22 @@ def _trim_job_store(store: dict, limit: int = MAX_STORED_JOBS):
 
 OSINT_USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{2,64}$")
 OSINT_PROFILE_SETTINGS = {
-    "quick": {"top_sites": 50, "timeout": 8, "connections": 12, "sherlock_sites": 18},
-    "balanced": {"top_sites": 150, "timeout": 12, "connections": 18, "sherlock_sites": 48},
-    "deep": {"top_sites": 400, "timeout": 16, "connections": 24, "sherlock_sites": 120},
-    "reconmax": {"top_sites": 900, "timeout": 18, "connections": 28, "sherlock_sites": 260},
+    "quick": {"top_sites": 80, "timeout": 9, "connections": 12, "sherlock_sites": 30},
+    "balanced": {"top_sites": 250, "timeout": 14, "connections": 18, "sherlock_sites": 80},
+    "deep": {"top_sites": 650, "timeout": 18, "connections": 24, "sherlock_sites": 180},
+    "reconmax": {"top_sites": 1200, "timeout": 20, "connections": 28, "sherlock_sites": 360},
 }
 OSINT_ENGINE_ALIASES = {
     "maigret": "maigret",
     "sherlock": "sherlock",
 }
+
+
+def _normalize_osint_profile(profile: str) -> str:
+    profile = str(profile or "balanced").strip().lower()
+    return profile if profile in OSINT_PROFILE_SETTINGS else "balanced"
+
+
 SHERLOCK_PRIORITY_SITES = [
     "GitHub", "GitLab", "BitBucket", "Gitea", "Gitee", "Twitter", "Instagram",
     "Reddit", "YouTube", "LinkedIn", "Telegram", "Medium", "Bluesky",
@@ -1502,9 +1539,46 @@ def _tokenize_product_text(text: str) -> set:
             continue
         normalized.add(token)
         for part in re.split(r"[._/-]+", token):
+            if "." in token and re.fullmatch(r"\d+mm2", part):
+                continue
             if len(part) >= 2 and part not in STOPWORDS:
                 normalized.add(part)
+    for size in re.findall(r"(\d+(?:[.,]\d+)?)\s*(?:sq\.?\s*mm|mm2|mm²)", text):
+        value = size.replace(",", ".")
+        normalized.add(f"{value}mm2")
+    for length in re.findall(r"(\d+(?:[.,]\d+)?)\s*(?:meters?|metres?|meter|metre|m)\b", text):
+        value = length.replace(",", ".")
+        normalized.add(f"{value}m")
+        normalized.add(f"{value}meter")
+    for core, size in re.findall(r"(\d+)\s*c?\s*x\s*(\d+(?:[.,]\d+)?)", text):
+        value = size.replace(",", ".")
+        normalized.add(f"{core}x{value}")
+        normalized.add(f"{core}cx{value}")
+    for value in re.findall(r"\biec\s*0*([0-9]{1,3})\b", text):
+        normalized.add(f"iec{value.zfill(2)}")
     return normalized
+
+
+def _measurement_values(text: str, kind: str) -> set:
+    text = (text or "").lower()
+    if kind == "length":
+        pattern = r"(\d+(?:[.,]\d+)?)\s*(?:meters?|metres?|meter|metre|m)\b"
+        suffix = "m"
+    else:
+        pattern = r"(\d+(?:[.,]\d+)?)\s*(?:sq\.?\s*mm|mm2|mm²)"
+        suffix = "mm2"
+    return {f"{match.replace(',', '.')}{suffix}" for match in re.findall(pattern, text)}
+
+
+def _product_measurement_text(product: ProductData) -> str:
+    return " ".join(str(value or "") for value in [
+        product.name,
+        product.page_title,
+        product.sku,
+        product.product_id,
+        product.short_description,
+        product.long_description,
+    ])
 
 
 def _critical_query_tokens(query: str) -> set:
@@ -1513,6 +1587,9 @@ def _critical_query_tokens(query: str) -> set:
         token for token in tokens
         if token not in WEAK_PRODUCT_TOKENS
         and token not in PRODUCT_UNIT_TOKENS
+        and len(re.split(r"[._/-]+", token)) < 4
+        and not re.search(r"\d+c?x\d.*mm2", token)
+        and not re.search(r"\d+cx\d", token)
         and (any(ch.isdigit() for ch in token) or len(token) >= 4)
     }
     if len(critical) < 2:
@@ -1601,18 +1678,50 @@ def _score_product_match(query: str, product: ProductData) -> float:
     return _product_match_breakdown(query, product)["score"]
 
 
-def _annotate_product_quality(product: ProductData, query: str):
+def _normalize_verification_mode(mode: str) -> str:
+    mode = str(mode or "balanced").strip().lower()
+    return mode if mode in VERIFICATION_PROFILES else "balanced"
+
+
+def _verification_profile(mode: str) -> dict:
+    return VERIFICATION_PROFILES[_normalize_verification_mode(mode)]
+
+
+def _annotate_product_quality(product: ProductData, query: str, verification_mode: str = "balanced"):
     """Attach match and trust signals before returning data to the GUI."""
+    profile = _verification_profile(verification_mode)
+    mode = _normalize_verification_mode(verification_mode)
     _normalize_product_media(product)
     breakdown = _product_match_breakdown(query, product)
     product.match_score = breakdown["score"]
 
     reasons = []
     critical_coverage = breakdown.get("critical_coverage", 0)
-    if query and product.match_score < 0.42:
-        product.accuracy_warnings.append("Rejected-grade match to requested product name")
+    measurement_mismatch = False
+    product_measurements = _product_measurement_text(product)
+    query_lengths = _measurement_values(query, "length")
+    product_lengths = _measurement_values(product_measurements, "length")
+    query_sizes = _measurement_values(query, "size")
+    product_sizes = _measurement_values(product_measurements, "size")
+    if query_lengths and product_lengths and not (query_lengths & product_lengths):
+        measurement_mismatch = True
+        warning = f"Length differs from query: requested {', '.join(sorted(query_lengths))}, found {', '.join(sorted(product_lengths))}"
+        if warning not in product.accuracy_warnings:
+            product.accuracy_warnings.append(warning)
+        reasons.append("length/pack-size mismatch")
+    if query_sizes and product_sizes and not (query_sizes & product_sizes):
+        measurement_mismatch = True
+        warning = f"Size differs from query: requested {', '.join(sorted(query_sizes))}, found {', '.join(sorted(product_sizes))}"
+        if warning not in product.accuracy_warnings:
+            product.accuracy_warnings.append(warning)
+        reasons.append("size/spec mismatch")
+
+    if query and mode != "explore" and (
+        product.match_score < profile["min_match"] or critical_coverage < profile["min_critical"]
+    ):
+        product.accuracy_warnings.append("Low match to requested product name")
         reasons.append("weak query/model-token match")
-    elif query and (product.match_score < 0.64 or critical_coverage < 0.58):
+    elif query and (product.match_score < profile["review_match"] or critical_coverage < profile["review_critical"]):
         product.accuracy_warnings.append("Needs review: partial model-token match")
         reasons.append("partial query/model-token match")
     elif query:
@@ -1636,10 +1745,16 @@ def _annotate_product_quality(product: ProductData, query: str):
     completeness = product.completeness_score()
     data_quality = max(product.quality_score or 0, product.extraction_confidence or 0, completeness)
     trust_score = (data_quality * 0.42) + (product.match_score * 0.40) + (critical_coverage * 0.18)
-    if query and (product.match_score < 0.42 or critical_coverage < 0.35):
+    if query and mode != "explore" and (
+        product.match_score < profile["min_match"] or critical_coverage < profile["min_critical"]
+    ):
         trust_score -= 0.30
-    elif query and (product.match_score < 0.64 or critical_coverage < 0.58):
+    elif query and (product.match_score < profile["review_match"] or critical_coverage < profile["review_critical"]):
         trust_score -= 0.14
+    elif mode == "explore" and query and product.match_score < profile["review_match"]:
+        trust_score -= 0.08
+    if measurement_mismatch:
+        trust_score -= 0.12
     trust_score = round(max(0.0, min(1.0, trust_score)), 3)
 
     evidence_count = len(reasons)
@@ -1654,6 +1769,8 @@ def _annotate_product_quality(product: ProductData, query: str):
 
     product.custom_fields["trust_score"] = trust_score
     product.custom_fields["data_grade"] = grade
+    product.custom_fields["verification_mode"] = mode
+    product.custom_fields["verification_label"] = profile["label"]
     product.custom_fields["match_breakdown"] = breakdown
     product.custom_fields["field_coverage"] = completeness
     product.custom_fields["evidence_count"] = evidence_count
@@ -1662,8 +1779,10 @@ def _annotate_product_quality(product: ProductData, query: str):
     product.custom_fields["needs_review"] = grade in ("C", "D") or bool(product.accuracy_warnings)
 
 
-def _product_rejection_reasons(product: ProductData, query: str) -> list:
+def _product_rejection_reasons(product: ProductData, query: str, verification_mode: str = "balanced") -> list:
     """Hard gate noisy extractions so wrong data does not look authoritative."""
+    profile = _verification_profile(verification_mode)
+    mode = _normalize_verification_mode(verification_mode)
     reasons = []
     custom = product.custom_fields or {}
     breakdown = custom.get("match_breakdown") or _product_match_breakdown(query, product)
@@ -1674,11 +1793,23 @@ def _product_rejection_reasons(product: ProductData, query: str) -> list:
     evidence_count = int(custom.get("evidence_count", 0) or 0)
     has_trade_signal = bool(product.price_value or product.sku or product.product_id or product.raw_json_ld)
 
-    if query and len(critical) >= 3 and critical_coverage < 0.50:
+    if mode == "explore":
+        if product.price_value and product.price_value <= 0:
+            reasons.append("invalid price value")
+        if product.name and len(_tokenize_product_text(product.name)) <= 1 and not product.sku:
+            reasons.append("name is too vague")
+        return reasons
+
+    if query and len(critical) >= 3 and critical_coverage < profile["min_critical"]:
         reasons.append(f"critical model tokens missing: {', '.join(missing[:6])}")
-    if query and match_score < 0.42:
-        reasons.append("query match below publish threshold")
-    if not has_trade_signal and evidence_count < 3:
+    if query and match_score < profile["min_match"]:
+        reasons.append(f"query match below {profile['label'].lower()} threshold")
+    if mode == "strict" and any(
+        str(warning).startswith(("Length differs from query", "Size differs from query"))
+        for warning in product.accuracy_warnings
+    ):
+        reasons.append("requested measurement differs from extracted product")
+    if not has_trade_signal and evidence_count < profile["min_evidence"]:
         reasons.append("not enough product evidence")
     if product.price_value and product.price_value <= 0:
         reasons.append("invalid price value")
@@ -1687,8 +1818,9 @@ def _product_rejection_reasons(product: ProductData, query: str) -> list:
     return reasons
 
 
-def _is_verified_product_candidate(product: ProductData, query: str) -> bool:
-    reasons = _product_rejection_reasons(product, query)
+def _is_verified_product_candidate(product: ProductData, query: str, verification_mode: str = "balanced") -> bool:
+    mode = _normalize_verification_mode(verification_mode)
+    reasons = _product_rejection_reasons(product, query, mode)
     if reasons:
         product.custom_fields["verification_status"] = "rejected"
         product.custom_fields["rejection_reasons"] = reasons
@@ -1697,11 +1829,17 @@ def _is_verified_product_candidate(product: ProductData, query: str) -> bool:
             if warning not in product.accuracy_warnings:
                 product.accuracy_warnings.append(warning)
         return False
-    product.custom_fields["verification_status"] = "accepted"
+    product.custom_fields["verification_status"] = (
+        "raw_lead" if mode == "explore"
+        else "review" if product.custom_fields.get("needs_review")
+        else "accepted"
+    )
+    if mode == "explore" and "Explore mode: review before trusting this extraction" not in product.accuracy_warnings:
+        product.accuracy_warnings.append("Explore mode: review before trusting this extraction")
     return True
 
 
-def _is_verified_product_dict(product: dict, query: str) -> bool:
+def _is_verified_product_dict(product: dict, query: str, verification_mode: str = "balanced") -> bool:
     data = ProductData()
     for key, value in product.items():
         if hasattr(data, key):
@@ -1711,7 +1849,8 @@ def _is_verified_product_dict(product: dict, query: str) -> bool:
     data.match_score = product.get("match_score", 0)
     data.quality_score = product.get("quality_score", product.get("extraction_confidence", 0))
     data.extraction_confidence = product.get("extraction_confidence", data.quality_score)
-    reasons = _product_rejection_reasons(data, query)
+    mode = _normalize_verification_mode(verification_mode)
+    reasons = _product_rejection_reasons(data, query, mode)
     if reasons:
         product.setdefault("custom_fields", {})["verification_status"] = "rejected"
         product.setdefault("custom_fields", {})["rejection_reasons"] = reasons
@@ -1720,7 +1859,12 @@ def _is_verified_product_dict(product: dict, query: str) -> bool:
             if warning not in product.get("accuracy_warnings", [])
         )
         return False
-    product.setdefault("custom_fields", {})["verification_status"] = "accepted"
+    custom = product.setdefault("custom_fields", {})
+    custom["verification_status"] = (
+        "raw_lead" if mode == "explore"
+        else "review" if custom.get("needs_review")
+        else "accepted"
+    )
     return True
 
 
@@ -2138,7 +2282,13 @@ def _merge_product_records(winner: dict, loser: dict) -> dict:
     return merged
 
 
-def _extract_listing_products(html: str, url: str, product_name: str, limit: int = 5) -> list:
+def _extract_listing_products(
+    html: str,
+    url: str,
+    product_name: str,
+    limit: int = 5,
+    verification_mode: str = "balanced",
+) -> list:
     """Extract product-like cards from a listing/search page."""
     items = unsupervised_listing_extractor(html, url)
     products = []
@@ -2159,8 +2309,8 @@ def _extract_listing_products(html: str, url: str, product_name: str, limit: int
         product.extraction_confidence = product.quality_score
         if not product.name:
             continue
-        _annotate_product_quality(product, product_name)
-        if not _is_verified_product_candidate(product, product_name):
+        _annotate_product_quality(product, product_name, verification_mode)
+        if not _is_verified_product_candidate(product, product_name, verification_mode):
             continue
         product.custom_fields["listing_source"] = url
         product.custom_fields["listing_card"] = True
@@ -2177,7 +2327,14 @@ def _extract_listing_products(html: str, url: str, product_name: str, limit: int
     return products[:limit]
 
 
-def _scrape_one_url(url_info, product_name: str, config: ScraperConfig, q: Queue, total: int) -> dict:
+def _scrape_one_url(
+    url_info,
+    product_name: str,
+    config: ScraperConfig,
+    q: Queue,
+    total: int,
+    verification_mode: str = "balanced",
+) -> dict:
     """Fetch and extract one source. Designed to run inside a worker thread."""
     url = url_info if isinstance(url_info, str) else url_info.get("url", "")
     domain = url_info.get("domain", "") if isinstance(url_info, dict) else _safe_domain(url)
@@ -2220,7 +2377,7 @@ def _scrape_one_url(url_info, product_name: str, config: ScraperConfig, q: Queue
         source_type = url_info.get("source_type", "") if isinstance(url_info, dict) else ""
         page_type = classify_page(html, url)
         if source_type == "marketplace_search" or page_type == "listing":
-            listing_products = _extract_listing_products(html, url, product_name, limit=5)
+            listing_products = _extract_listing_products(html, url, product_name, limit=5, verification_mode=verification_mode)
             if listing_products:
                 for product_dict in listing_products:
                     product_dict.setdefault("custom_fields", {})["http_status"] = status_code
@@ -2234,10 +2391,19 @@ def _scrape_one_url(url_info, product_name: str, config: ScraperConfig, q: Queue
                     "products": listing_products,
                     "duration": round(time.time() - started, 2),
                 }
+            return {
+                "status": "no_product",
+                "url": url,
+                "domain": domain,
+                "http_status": status_code,
+                "duration": round(time.time() - started, 2),
+                "content_length": len(html or ""),
+                "error": "listing page had no verified product cards",
+            }
 
         product = extractor.extract(html, url)
         if not product or not product.name:
-            listing_products = _extract_listing_products(html, url, product_name, limit=3)
+            listing_products = _extract_listing_products(html, url, product_name, limit=3, verification_mode=verification_mode)
             if listing_products:
                 return {
                     "status": "products",
@@ -2255,8 +2421,8 @@ def _scrape_one_url(url_info, product_name: str, config: ScraperConfig, q: Queue
                 "content_length": len(html or ""),
             }
 
-        _annotate_product_quality(product, product_name)
-        if not _is_verified_product_candidate(product, product_name):
+        _annotate_product_quality(product, product_name, verification_mode)
+        if not _is_verified_product_candidate(product, product_name, verification_mode):
             return {
                 "status": "no_product",
                 "url": url,
@@ -2300,6 +2466,8 @@ def _run_scrape_job(job_id: str, urls: list, product_name: str, region_meta: dic
     all_products = []
     failures = []
     region_meta = region_meta or {}
+    verification_mode = _normalize_verification_mode(region_meta.get("verification_mode", "balanced"))
+    verification_profile = _verification_profile(verification_mode)
     region = get_region(
         region_meta.get("region", "GLOBAL"),
         region_meta.get("custom_country", ""),
@@ -2314,12 +2482,13 @@ def _run_scrape_job(job_id: str, urls: list, product_name: str, region_meta: dic
         "product_name": product_name,
         "workers": worker_count,
         "region": region,
+        "verification_mode": verification_mode,
     })
 
     completed = 0
     with ThreadPoolExecutor(max_workers=worker_count) as executor:
         futures = [
-            executor.submit(_scrape_one_url, url_info, product_name, config, q, total)
+            executor.submit(_scrape_one_url, url_info, product_name, config, q, total, verification_mode)
             for url_info in urls
         ]
 
@@ -2400,6 +2569,8 @@ def _run_scrape_job(job_id: str, urls: list, product_name: str, region_meta: dic
         if item.get("status") in ("no_product", "failed", "error") and item.get("error")
     ).most_common(10))
     market_summary["region"] = region
+    market_summary["verification_mode"] = verification_mode
+    market_summary["verification_label"] = verification_profile["label"]
     market_summary["raw_product_count"] = raw_product_count
     market_summary["collapsed_duplicates"] = display_dedupe.get("collapsed", 0)
     market_summary["display_dedupe_groups"] = display_dedupe.get("groups", [])
@@ -2413,6 +2584,7 @@ def _run_scrape_job(job_id: str, urls: list, product_name: str, region_meta: dic
         "total_scraped": total,
         "market_summary": market_summary,
         "region": region,
+        "verification_mode": verification_mode,
         "failures": failures,
         "timestamp": datetime.now().isoformat(),
     }

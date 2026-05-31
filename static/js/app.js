@@ -13,6 +13,7 @@ document.addEventListener("DOMContentLoaded", () => {
         regionSelect: document.getElementById("regionSelect"),
         customCountryInput: document.getElementById("customCountryInput"),
         currencyInput: document.getElementById("currencyInput"),
+        confidenceSelect: document.getElementById("confidenceSelect"),
         maxResultsSelect: document.getElementById("maxResultsSelect"),
         searchBtn: document.getElementById("searchBtn"),
         searchStatus: document.getElementById("searchStatus"),
@@ -72,6 +73,7 @@ document.addEventListener("DOMContentLoaded", () => {
         osintReports: document.getElementById("osintReports"),
         osintFindings: document.getElementById("osintFindings"),
         osintCandidates: document.getElementById("osintCandidates"),
+        toggleCandidatesBtn: document.getElementById("toggleCandidatesBtn"),
     };
 
     const state = {
@@ -88,6 +90,7 @@ document.addEventListener("DOMContentLoaded", () => {
         productEventSource: null,
         osintEventSource: null,
         capabilities: [],
+        showCandidates: false,
     };
 
     els.productModeBtn.addEventListener("click", () => switchMode("product"));
@@ -105,6 +108,7 @@ document.addEventListener("DOMContentLoaded", () => {
     els.dataTableBody.addEventListener("click", handleTableClick);
     els.closeDetailBtn.addEventListener("click", closeDetails);
     els.osintForm.addEventListener("submit", handleOsintStart);
+    els.toggleCandidatesBtn.addEventListener("click", toggleOsintCandidates);
     els.detailOverlay.addEventListener("click", (event) => {
         if (event.target === els.detailOverlay) closeDetails();
     });
@@ -341,6 +345,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     region: els.regionSelect.value,
                     custom_country: els.customCountryInput.value.trim(),
                     custom_currency: els.currencyInput.value.trim(),
+                    verification_mode: els.confidenceSelect.value,
                 }),
             });
             const data = await res.json();
@@ -369,7 +374,7 @@ document.addEventListener("DOMContentLoaded", () => {
             if (data.type === "heartbeat") return;
 
             if (data.type === "start") {
-                appendLog(`Started run for ${data.total} sources with ${data.workers || 1} worker(s)`, "info");
+                appendLog(`Started run for ${data.total} sources with ${data.workers || 1} worker(s) | ${data.verification_mode || "balanced"} mode`, "info");
                 return;
             }
 
@@ -471,6 +476,7 @@ document.addEventListener("DOMContentLoaded", () => {
             statCard(summary.worker_count || 1, "Parallel workers"),
             statCard(summary.failure_count || 0, "Failed sources"),
             statCard(summary.warning_count || countWarnings(products), "Accuracy warnings"),
+            statCard(summary.verification_label || "Balanced", "Confidence mode"),
         ].join("");
     }
 
@@ -503,6 +509,7 @@ document.addEventListener("DOMContentLoaded", () => {
             qualityBlock("Brands", compactCounts(brands, "No brand")),
             qualityBlock("Availability", compactCounts(availability, "No availability")),
             qualityBlock("Rejected Noise", compactCounts(rejectionReasons, "No rejected noise")),
+            qualityBlock("Mode", summary.verification_label || "Balanced"),
             qualityBlock("Accuracy Layers", `${(summary.accuracy_layers || []).length || 0} active`),
             qualityBlock("Media", `${summary.image_count || 0} image-backed results`),
         ].join("");
@@ -598,6 +605,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     <div class="signal-row">
                         ${custom.trust_rank ? `<span class="badge ecom">Rank ${custom.trust_rank}</span>` : ""}
                         ${custom.data_grade ? `<span class="badge source">Grade ${escapeHtml(custom.data_grade)}</span>` : ""}
+                        ${custom.verification_status ? `<span class="badge ${["raw_lead", "review"].includes(custom.verification_status) ? "warn" : "ecom"}">${escapeHtml(custom.verification_status)}</span>` : ""}
                         ${custom.evidence_count ? `<span class="badge">${custom.evidence_count} evidence</span>` : ""}
                         ${custom.correctness_verdict ? `<span class="badge ${custom.correctness_verdict === "verified" ? "ecom" : custom.correctness_verdict === "weak" ? "bad" : "warn"}">${escapeHtml(custom.correctness_verdict)}</span>` : ""}
                         ${custom.duplicate_count ? `<span class="badge source">${custom.duplicate_count} duplicates</span>` : ""}
@@ -940,6 +948,8 @@ document.addEventListener("DOMContentLoaded", () => {
         els.osintReports.innerHTML = "";
         els.osintFindings.innerHTML = "";
         els.osintCandidates.innerHTML = "";
+        state.showCandidates = false;
+        updateCandidateVisibility();
         els.osintSummary.innerHTML = `
             <div class="subhead">Mission Signals</div>
             <div class="mission-placeholder">Awaiting run.</div>
@@ -954,6 +964,7 @@ document.addEventListener("DOMContentLoaded", () => {
         els.customCountryInput.value = "";
         els.currencyInput.value = "";
         els.maxResultsSelect.value = "15";
+        els.confidenceSelect.value = "balanced";
         els.filterInput.value = "";
         els.sortSelect.value = "trust";
         els.lensSelect.value = "all";
@@ -1079,6 +1090,7 @@ document.addEventListener("DOMContentLoaded", () => {
         renderOsintGraph(data);
         renderOsintFindings(data);
         renderOsintCandidates(data);
+        updateCandidateVisibility();
         renderOsintReports(data);
         updateTopMetrics();
         refreshIcons();
@@ -1222,6 +1234,22 @@ document.addEventListener("DOMContentLoaded", () => {
             `;
         });
         els.osintCandidates.innerHTML = cards.join("");
+        updateCandidateVisibility();
+    }
+
+    function toggleOsintCandidates() {
+        state.showCandidates = !state.showCandidates;
+        updateCandidateVisibility();
+    }
+
+    function updateCandidateVisibility() {
+        if (!els.osintCandidates || !els.toggleCandidatesBtn) return;
+        els.osintCandidates.hidden = !state.showCandidates;
+        const label = els.toggleCandidatesBtn.querySelector("span");
+        const icon = els.toggleCandidatesBtn.querySelector("i");
+        if (label) label.textContent = state.showCandidates ? "Hide Leads" : "Show Leads";
+        if (icon) icon.setAttribute("data-lucide", state.showCandidates ? "eye-off" : "eye");
+        refreshIcons();
     }
 
     function osintFindingRow(finding) {

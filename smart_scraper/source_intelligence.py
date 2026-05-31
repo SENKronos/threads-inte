@@ -452,8 +452,23 @@ def source_tokens(text: str) -> set:
         if len(token) >= 2:
             tokens.add(token)
         for part in re.split(r"[._/-]+", token):
+            if "." in token and re.fullmatch(r"\d+mm2", part):
+                continue
             if len(part) >= 2:
                 tokens.add(part)
+    for size in re.findall(r"(\d+(?:[.,]\d+)?)\s*(?:sq\.?\s*mm|mm2|mm²)", text.lower()):
+        value = size.replace(",", ".")
+        tokens.add(f"{value}mm2")
+    for length in re.findall(r"(\d+(?:[.,]\d+)?)\s*(?:meters?|metres?|meter|metre|m)\b", text.lower()):
+        value = length.replace(",", ".")
+        tokens.add(f"{value}m")
+        tokens.add(f"{value}meter")
+    for core, size in re.findall(r"(\d+)\s*c?\s*x\s*(\d+(?:[.,]\d+)?)", text.lower()):
+        value = size.replace(",", ".")
+        tokens.add(f"{core}x{value}")
+        tokens.add(f"{core}cx{value}")
+    for value in re.findall(r"\biec\s*0*([0-9]{1,3})\b", text.lower()):
+        tokens.add(f"iec{value.zfill(2)}")
     return tokens
 
 
@@ -504,14 +519,20 @@ def build_marketplace_sources(
 def build_regional_queries(query: str, region_code: str = "GLOBAL", custom_country: str = "", custom_currency: str = "") -> list:
     """Build search-query variants for broad country/currency-aware discovery."""
     region = get_region(region_code, custom_country, custom_currency)
-    variants = [query]
+    base = query.strip()
+    variants = [
+        base,
+        f'"{base}"',
+        f'"{base}" price',
+        f"{base} buy online",
+    ]
     for country in region.get("countries", [])[:4]:
-        variants.append(f"{query} {country}")
+        variants.append(f"{base} {country}")
     for currency in region.get("currencies", [])[:3]:
-        variants.append(f"{query} price {currency}")
+        variants.append(f"{base} price {currency}")
     for tld in region.get("cc_tlds", [])[:4]:
         if tld != ".com":
-            variants.append(f"{query} site:{tld}")
+            variants.append(f"{base} site:{tld}")
 
     seen = []
     for variant in variants:
@@ -586,9 +607,24 @@ def rank_sources(query: str, results: list, max_results: int) -> list:
     ranked.sort(
         key=lambda item: (
             item.get("source_type") != "marketplace_search",
+            item.get("scrape_ready") is False,
             -item.get("relevance_score", 0),
             not item.get("is_ecommerce", False),
             item.get("domain", ""),
         )
     )
-    return ranked[:max_results]
+    targeted = [item for item in ranked if item.get("source_type") == "marketplace_search"]
+    organic = [item for item in ranked if item.get("source_type") != "marketplace_search"]
+    target_quota = min(len(targeted), max(3, int(max_results * 0.55)))
+    mixed = targeted[:target_quota] + organic[: max_results - target_quota]
+
+    if len(mixed) < max_results:
+        used = {item.get("url") for item in mixed}
+        for item in [*targeted[target_quota:], *organic[max_results - target_quota:]]:
+            if item.get("url") in used:
+                continue
+            mixed.append(item)
+            used.add(item.get("url"))
+            if len(mixed) >= max_results:
+                break
+    return mixed[:max_results]
