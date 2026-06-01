@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: threads-inte
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile.public
+    healthCheckPath: /healthz
+    autoDeployTrigger: commit
+    envVars:
+      - key: THREADS_INTE_PUBLIC_DEMO
+        value: "1"
+      - key: THREADS_INTE_ALLOW_EXTERNAL_FETCH
+        value: "0"
+      - key: PYTHONUNBUFFERED
+        value: "1"

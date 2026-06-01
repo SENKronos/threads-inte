@@ -95,7 +95,10 @@ RATE_LIMITS = {
     "default": (120, 60),
 }
 HOSTED_SPACE_ID = os.environ.get("SPACE_ID") or os.environ.get("HF_SPACE_ID")
-HOSTED_PUBLIC_MODE = bool(HOSTED_SPACE_ID)
+PUBLIC_DEMO_MODE = os.environ.get("THREADS_INTE_PUBLIC_DEMO", "").strip().lower() in {
+    "1", "true", "yes", "on"
+}
+HOSTED_PUBLIC_MODE = bool(HOSTED_SPACE_ID) or PUBLIC_DEMO_MODE
 ALLOW_EXTERNAL_FETCH = (not HOSTED_PUBLIC_MODE) or os.environ.get(
     "THREADS_INTE_ALLOW_EXTERNAL_FETCH", ""
 ).strip().lower() in {"1", "true", "yes", "on"}
@@ -252,6 +255,7 @@ def api_capabilities():
         "accuracy_layers": ACCURACY_LAYERS,
         "runtime": {
             "hosted_public_mode": HOSTED_PUBLIC_MODE,
+            "public_demo_mode": PUBLIC_DEMO_MODE,
             "external_fetch_enabled": ALLOW_EXTERNAL_FETCH,
             "space_id": HOSTED_SPACE_ID or "",
         },
@@ -353,7 +357,7 @@ def api_scrape():
 
     if not ALLOW_EXTERNAL_FETCH:
         return jsonify({
-            "error": "This public Hugging Face demo runs hosted-safe source triage only. Live third-party scraping is available in local power mode.",
+            "error": "This public demo runs hosted-safe source triage only. Live third-party scraping is available in local power mode.",
             "runtime_mode": "public_hosted_safe",
             "manual_review_queue": [
                 {
@@ -595,7 +599,7 @@ def api_osint_start():
 
     if not ALLOW_EXTERNAL_FETCH:
         return jsonify({
-            "error": "Hosted public mode does not run live OSINT probes. Run Threads Inte locally for authorized public-profile scans.",
+            "error": "Public demo mode does not run live OSINT probes. Run Threads Inte locally for authorized public-profile scans.",
             "runtime_mode": "public_hosted_safe",
             "manual_review_queue": [
                 {

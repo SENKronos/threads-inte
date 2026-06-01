@@ -1,0 +1,20 @@
+# Threads Inte public demo dependencies
+requests>=2.31.0
+beautifulsoup4>=4.12.0
+lxml>=5.0.0
+html5lib>=1.1
+
+pandas>=2.1.0
+openpyxl>=3.1.0
+
+rich>=13.7.0
+click>=8.1.0
+ratelimit>=2.2.1
+fake-useragent>=1.4.0
+tldextract>=5.1.0
+urllib3>=2.1.0
+regex>=2023.12.25
+price-parser>=0.3.4
+
+flask>=3.0.0
+gunicorn>=23.0.0
