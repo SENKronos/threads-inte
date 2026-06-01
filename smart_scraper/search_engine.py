@@ -13,6 +13,11 @@ from urllib.parse import quote_plus, urljoin, urlparse
 from bs4 import BeautifulSoup
 from .anti_bot import StealthSession
 
+try:
+    from .source_intelligence import KNOWN_ECOMMERCE_DOMAINS
+except Exception:
+    KNOWN_ECOMMERCE_DOMAINS = set()
+
 logger = logging.getLogger(__name__)
 
 
@@ -37,6 +42,7 @@ ECOMMERCE_DOMAINS = {
     "newegg.com", "bhphotovideo.com", "overstock.com",
     "wayfair.com", "homedepot.com", "lowes.com",
 }
+ECOMMERCE_DOMAINS = ECOMMERCE_DOMAINS | KNOWN_ECOMMERCE_DOMAINS
 
 # Keywords that indicate a product page (in URL path)
 PRODUCT_PATH_SIGNALS = [
@@ -127,7 +133,7 @@ class ProductSearchEngine:
                     continue
 
                 parsed = urlparse(real_url)
-                domain = parsed.netloc.lower().lstrip("www.")
+                domain = parsed.netloc.lower().removeprefix("www.")
                 is_ecom = self._is_ecommerce(domain, real_url)
 
                 results.append({
@@ -182,7 +188,7 @@ class ProductSearchEngine:
                 title = title_tag.get_text(strip=True) if title_tag else ""
                 snippet = snippet_tag.get_text(strip=True) if snippet_tag else ""
 
-                domain = parsed.netloc.lower().lstrip("www.")
+                domain = parsed.netloc.lower().removeprefix("www.")
                 is_ecom = self._is_ecommerce(domain, href)
 
                 results.append({
@@ -230,7 +236,7 @@ class ProductSearchEngine:
                     continue
 
                 parsed = urlparse(href)
-                domain = parsed.netloc.lower().lstrip("www.")
+                domain = parsed.netloc.lower().removeprefix("www.")
                 is_ecom = self._is_ecommerce(domain, href)
 
                 results.append({
@@ -285,7 +291,7 @@ class ProductSearchEngine:
                             href = unquote(params["RU"][0])
 
                 parsed = urlparse(href)
-                domain = parsed.netloc.lower().lstrip("www.")
+                domain = parsed.netloc.lower().removeprefix("www.")
                 is_ecom = self._is_ecommerce(domain, href)
 
                 results.append({

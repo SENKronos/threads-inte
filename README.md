@@ -1,8 +1,8 @@
 ---
 title: Threads Inte
 emoji: "🧠"
-colorFrom: green
-colorTo: blue
+colorFrom: blue
+colorTo: gray
 sdk: docker
 app_port: 7860
 pinned: false

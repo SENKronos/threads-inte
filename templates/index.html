@@ -11,10 +11,10 @@
     <link rel="stylesheet" href="/static/css/style.css">
 </head>
 <body>
-    <div class="ambient-scene" aria-hidden="true">
-        <span></span>
-        <span></span>
-        <span></span>
+    <div class="video-backdrop" aria-hidden="true">
+        <video autoplay muted loop playsinline preload="metadata" poster="/static/media/aegis-icon.svg">
+            <source src="/static/media/threads-inte-bg.mp4" type="video/mp4">
+        </video>
     </div>
     <div class="cinematic-overlay" aria-hidden="true">
         <div class="scan-beam"></div>
@@ -50,15 +50,6 @@
                     <i data-lucide="rotate-ccw"></i>
                     <span>Clear All</span>
                 </button>
-                <label class="theme-switcher">
-                    <span>Theme</span>
-                    <select id="themeSelect">
-                        <option value="aurora" selected>Terminal</option>
-                        <option value="graphite">Blackbox</option>
-                        <option value="laboratory">Signal</option>
-                        <option value="commando">Ops</option>
-                    </select>
-                </label>
             </div>
         </header>
 

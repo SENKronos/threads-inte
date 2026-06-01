@@ -1,7 +1,6 @@
 document.addEventListener("DOMContentLoaded", () => {
     const els = {
         searchForm: document.getElementById("searchForm"),
-        themeSelect: document.getElementById("themeSelect"),
         clearAllBtn: document.getElementById("clearAllBtn"),
         capabilityPanel: document.getElementById("capabilityPanel"),
         capabilityGrid: document.getElementById("capabilityGrid"),
@@ -114,7 +113,6 @@ document.addEventListener("DOMContentLoaded", () => {
     els.sortSelect.addEventListener("change", renderProducts);
     els.lensSelect.addEventListener("change", renderProducts);
     els.regionSelect.addEventListener("change", updateRegionInputs);
-    els.themeSelect.addEventListener("change", applyTheme);
     els.clearAllBtn.addEventListener("click", clearAll);
     els.productsGrid.addEventListener("click", handleProductGridClick);
     els.dataTableBody.addEventListener("click", handleTableClick);
@@ -131,7 +129,6 @@ document.addEventListener("DOMContentLoaded", () => {
     refreshIcons();
     loadCapabilities();
     updateRegionInputs();
-    applyTheme();
     switchMode("product");
 
     function switchMode(mode) {
@@ -288,6 +285,9 @@ document.addEventListener("DOMContentLoaded", () => {
             const source = item.source || "Search";
             const relevance = Math.round((Number(item.relevance_score) || 0) * 100);
             const scrapeReady = item.scrape_ready !== false;
+            const regionLabel = regionBadgeLabel(item);
+            const categories = Array.isArray(item.categories) ? item.categories.slice(0, 2) : [];
+            const countryLabel = item.country || (Array.isArray(item.countries) ? item.countries[0] : "");
             const snippet = item.snippet ? `<span>${escapeHtml(item.snippet)}</span>` : "";
             return `
                 <div class="result-item ${scrapeReady ? "" : "result-discovery-only"}">
@@ -298,9 +298,11 @@ document.addEventListener("DOMContentLoaded", () => {
                             <span class="badge source">${escapeHtml(source)}</span>
                             ${item.source_type === "marketplace_search" ? '<span class="badge ecom"><i data-lucide="crosshair"></i> Targeted</span>' : ""}
                             ${!scrapeReady ? '<span class="badge warn"><i data-lucide="compass"></i> Discovery only</span>' : ""}
+                            <span class="badge region-badge">${escapeHtml(regionLabel)}</span>
                             <span class="badge">${escapeHtml(domain)}</span>
-                            ${item.region ? `<span class="badge">${escapeHtml(item.region)}</span>` : ""}
+                            ${countryLabel ? `<span class="badge">${escapeHtml(countryLabel)}</span>` : ""}
                             ${item.currency_hint ? `<span class="badge">${escapeHtml(item.currency_hint)}</span>` : ""}
+                            ${categories.map((category) => `<span class="badge">${escapeHtml(category)}</span>`).join("")}
                             <span class="badge">${escapeHtml(item.source_tier || "web")}</span>
                             <span class="badge">${relevance}% relevance</span>
                             ${item.is_ecommerce ? '<span class="badge ecom">Commerce</span>' : ""}
@@ -1665,8 +1667,13 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     }
 
-    function applyTheme() {
-        document.body.dataset.theme = els.themeSelect.value || "aurora";
+    function regionBadgeLabel(item) {
+        const match = (item.region_match || "").toLowerCase();
+        if (match === "local") return "Local";
+        if (match === "regional") return "Regional";
+        if (match === "global") return "Global";
+        if ((item.discovery_mode || "").includes("discovery")) return "Discovery";
+        return "Source";
     }
 
     function updateTopMetrics() {

@@ -1,62 +1,19 @@
 :root {
-    --bg: #0b0c10;
-    --surface: #12141a;
-    --surface-2: #181b23;
-    --surface-3: #20242e;
-    --line: #303541;
-    --line-soft: #242934;
-    --text: #f5f7fb;
-    --muted: #9aa3b2;
-    --subtle: #687284;
-    --teal: #2dd4bf;
-    --blue: #60a5fa;
+    --bg: #05070d;
+    --surface: #0b1019;
+    --surface-2: #101722;
+    --surface-3: #172131;
+    --line: #2a3548;
+    --line-soft: #1c2535;
+    --text: #f8fbff;
+    --muted: #9ba8b8;
+    --subtle: #667386;
+    --teal: #38bdf8;
+    --blue: #3b82f6;
     --amber: #f59e0b;
     --rose: #fb7185;
-    --green: #22c55e;
-    --violet: #a78bfa;
-    --shadow: 0 18px 60px rgba(0, 0, 0, 0.38);
-}
-
-body[data-theme="graphite"] {
-    --bg: #08090b;
-    --surface: #111316;
-    --surface-2: #191c20;
-    --surface-3: #242831;
-    --teal: #e5e7eb;
-    --blue: #94a3b8;
-    --amber: #f8fafc;
-    --violet: #cbd5e1;
-}
-
-body[data-theme="laboratory"] {
-    --bg: #06110f;
-    --surface: #0b1d1a;
-    --surface-2: #102823;
-    --surface-3: #17352f;
-    --line: #245249;
-    --teal: #5eead4;
-    --blue: #93c5fd;
-    --amber: #fde68a;
-    --violet: #c4b5fd;
-}
-
-body[data-theme="commando"] {
-    --bg: #050806;
-    --surface: #09100d;
-    --surface-2: #0d1812;
-    --surface-3: #13231a;
-    --line: #2c4f3a;
-    --line-soft: #1d3828;
-    --text: #effff2;
-    --muted: #a6b8a8;
-    --subtle: #718774;
-    --teal: #52e58a;
-    --blue: #7dd3fc;
-    --amber: #facc15;
-    --rose: #ff6b6b;
-    --green: #4ade80;
-    --violet: #b6e35c;
-    --shadow: 0 20px 70px rgba(0, 0, 0, 0.52);
+    --violet: #9ca3af;
+    --shadow: 0 18px 60px rgba(0, 0, 0, 0.45);
 }
 
 * {
@@ -72,14 +29,14 @@ body {
     min-height: 100vh;
     background:
         linear-gradient(180deg, rgba(255, 255, 255, 0.025), transparent 34rem),
-        radial-gradient(circle at 18% 18%, rgba(82, 229, 138, 0.11), transparent 24rem),
-        radial-gradient(circle at 88% 12%, rgba(96, 165, 250, 0.12), transparent 26rem),
+        radial-gradient(circle at 18% 18%, rgba(56, 189, 248, 0.10), transparent 24rem),
+        radial-gradient(circle at 88% 12%, rgba(59, 130, 246, 0.12), transparent 26rem),
         var(--bg);
     color: var(--text);
     font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
-.ambient-scene {
+.video-backdrop {
     position: fixed;
     inset: 0;
     width: 100%;
@@ -87,43 +44,27 @@ body {
     z-index: 0;
     pointer-events: none;
     overflow: hidden;
-    opacity: 0.62;
-    background:
-        linear-gradient(120deg, transparent 0 38%, rgba(45, 212, 191, 0.08) 45%, transparent 54%),
-        radial-gradient(circle at 16% 22%, rgba(82, 229, 138, 0.12), transparent 22rem),
-        radial-gradient(circle at 84% 10%, rgba(96, 165, 250, 0.1), transparent 24rem);
+    background: #03060d;
 }
 
-.ambient-scene span {
-    position: absolute;
-    width: 42rem;
-    aspect-ratio: 1;
-    border: 1px solid rgba(82, 229, 138, 0.22);
-    transform: rotateX(64deg) rotateZ(28deg);
-    box-shadow:
-        inset 0 0 38px rgba(82, 229, 138, 0.09),
-        0 0 60px rgba(96, 165, 250, 0.08);
-    animation: orbitPanel 18s linear infinite;
+.video-backdrop video {
+    width: 100%;
+    height: 100%;
+    display: block;
+    object-fit: cover;
+    opacity: 0.56;
+    filter: saturate(0.72) contrast(1.08) brightness(0.48);
 }
 
-.ambient-scene span:nth-child(1) {
-    left: -10rem;
-    top: 8rem;
-}
+@media (prefers-reduced-motion: reduce) {
+    .video-backdrop video,
+    .scan-beam {
+        animation: none;
+    }
 
-.ambient-scene span:nth-child(2) {
-    right: -8rem;
-    top: -4rem;
-    border-color: rgba(96, 165, 250, 0.2);
-    animation-duration: 22s;
-    animation-direction: reverse;
-}
-
-.ambient-scene span:nth-child(3) {
-    left: 34%;
-    bottom: -20rem;
-    border-color: rgba(250, 204, 21, 0.16);
-    animation-duration: 26s;
+    .video-backdrop video {
+        display: none;
+    }
 }
 
 .cinematic-overlay {
@@ -134,13 +75,13 @@ body {
     pointer-events: none;
     background:
         linear-gradient(180deg, rgba(0, 0, 0, 0.38), rgba(0, 0, 0, 0.72)),
-        radial-gradient(circle at 50% 0%, rgba(250, 204, 21, 0.13), transparent 28rem);
+        radial-gradient(circle at 50% 0%, rgba(59, 130, 246, 0.18), transparent 28rem);
 }
 
 .scan-beam {
     position: absolute;
     inset: -20% -10%;
-    background: linear-gradient(100deg, transparent 30%, rgba(82, 229, 138, 0.11) 48%, transparent 64%);
+    background: linear-gradient(100deg, transparent 30%, rgba(56, 189, 248, 0.12) 48%, transparent 64%);
     transform: translateX(-35%);
     animation: scanBeam 9s linear infinite;
 }
@@ -149,7 +90,7 @@ body {
     position: absolute;
     inset: 0;
     background:
-        repeating-linear-gradient(90deg, rgba(82, 229, 138, 0.08) 0 1px, transparent 1px 80px),
+        repeating-linear-gradient(90deg, rgba(56, 189, 248, 0.07) 0 1px, transparent 1px 80px),
         repeating-linear-gradient(0deg, rgba(125, 211, 252, 0.055) 0 1px, transparent 1px 80px),
         repeating-linear-gradient(180deg, rgba(255, 255, 255, 0.04) 0 1px, transparent 1px 7px);
     mask-image: linear-gradient(180deg, black, transparent 78%);
@@ -190,25 +131,6 @@ body::before {
     100% {
         transform: rotateX(64deg) rotateZ(360deg) translate3d(0, 0, 0);
     }
-}
-
-body[data-theme="commando"]::before {
-    background:
-        linear-gradient(135deg, rgba(82, 229, 138, 0.08), transparent 42%),
-        repeating-linear-gradient(90deg, rgba(82, 229, 138, 0.055) 0 1px, transparent 1px 76px),
-        repeating-linear-gradient(0deg, rgba(250, 204, 21, 0.04) 0 1px, transparent 1px 54px);
-    opacity: 0.9;
-    animation: tacticalSweep 16s linear infinite;
-}
-
-body[data-theme="commando"]::after {
-    content: "";
-    position: fixed;
-    inset: 0;
-    z-index: 0;
-    pointer-events: none;
-    background: repeating-linear-gradient(180deg, rgba(255, 255, 255, 0.035) 0 1px, transparent 1px 6px);
-    opacity: 0.08;
 }
 
 @keyframes atmosphere {
@@ -310,12 +232,6 @@ button {
     gap: 8px;
 }
 
-.theme-switcher {
-    min-width: 132px;
-    display: grid;
-    gap: 6px;
-}
-
 .topbar-tools {
     display: flex;
     align-items: end;
@@ -326,21 +242,6 @@ button {
 
 .clear-all-btn {
     min-width: 118px;
-}
-
-.theme-switcher span {
-    color: var(--muted);
-    font-size: 0.72rem;
-    font-weight: 800;
-}
-
-.theme-switcher select {
-    height: 38px;
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    color: var(--text);
-    background: var(--surface-2);
-    padding: 0 9px;
 }
 
 .top-metric {
@@ -398,7 +299,7 @@ button {
 }
 
 .mode-button.active {
-    color: #06110f;
+    color: #020617;
     background: linear-gradient(135deg, var(--teal), var(--amber));
     box-shadow: 0 10px 30px rgba(45, 212, 191, 0.18);
 }
@@ -412,7 +313,7 @@ button {
 
 .lab-ribbon div {
     min-height: 54px;
-    border: 1px solid rgba(82, 229, 138, 0.24);
+    border: 1px solid rgba(56, 189, 248, 0.24);
     border-radius: 8px;
     display: flex;
     align-items: center;
@@ -420,8 +321,8 @@ button {
     gap: 9px;
     color: var(--text);
     background:
-        linear-gradient(135deg, rgba(82, 229, 138, 0.13), rgba(96, 165, 250, 0.07)),
-        rgba(9, 16, 13, 0.72);
+        linear-gradient(135deg, rgba(56, 189, 248, 0.13), rgba(96, 165, 250, 0.07)),
+        rgba(8, 13, 22, 0.78);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
     font-weight: 900;
     animation: statFloat 4.8s ease-in-out infinite;
@@ -472,7 +373,7 @@ button {
     border: 1px solid var(--line-soft);
     border-radius: 8px;
     background:
-        linear-gradient(135deg, rgba(82, 229, 138, 0.075), rgba(96, 165, 250, 0.045)),
+        linear-gradient(135deg, rgba(56, 189, 248, 0.075), rgba(96, 165, 250, 0.045)),
         var(--surface-2);
     animation: chipIn 420ms ease both;
     animation-delay: calc(var(--chip-index, 0) * 18ms);
@@ -503,7 +404,7 @@ button {
 }
 
 @keyframes statFloat {
-    0%, 100% { transform: translateY(0); border-color: rgba(82, 229, 138, 0.24); }
+    0%, 100% { transform: translateY(0); border-color: rgba(56, 189, 248, 0.24); }
     50% { transform: translateY(-2px); border-color: rgba(250, 204, 21, 0.38); }
 }
 
@@ -589,7 +490,7 @@ button {
     inset: 0;
     pointer-events: none;
     background:
-        linear-gradient(90deg, rgba(82, 229, 138, 0.08), transparent 26%, rgba(250, 204, 21, 0.05) 70%, transparent),
+        linear-gradient(90deg, rgba(56, 189, 248, 0.08), transparent 26%, rgba(250, 204, 21, 0.05) 70%, transparent),
         repeating-linear-gradient(135deg, transparent 0 22px, rgba(255, 255, 255, 0.025) 22px 23px);
     opacity: 0.65;
 }
@@ -728,8 +629,8 @@ button {
     padding: 14px;
     background:
         linear-gradient(180deg, rgba(255, 255, 255, 0.035), transparent 46%),
-        repeating-linear-gradient(90deg, transparent 0 68px, rgba(82, 229, 138, 0.05) 68px 69px),
-        #060a08;
+        repeating-linear-gradient(90deg, transparent 0 68px, rgba(56, 189, 248, 0.05) 68px 69px),
+        #060a12;
 }
 
 .graph-core {
@@ -755,13 +656,13 @@ button {
     display: grid;
     gap: 6px;
     color: var(--text);
-    background: rgba(9, 16, 13, 0.9);
+    background: rgba(8, 13, 22, 0.9);
     text-decoration: none;
     transition: transform 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
 }
 
 .graph-node:hover {
-    border-color: rgba(82, 229, 138, 0.65);
+    border-color: rgba(56, 189, 248, 0.65);
     transform: translateY(-4px) rotateX(1deg);
     box-shadow: 0 18px 42px rgba(0, 0, 0, 0.32);
 }
@@ -780,7 +681,7 @@ button {
 
 .identity-node {
     border-color: rgba(250, 204, 21, 0.5);
-    background: linear-gradient(135deg, rgba(82, 229, 138, 0.18), rgba(250, 204, 21, 0.09));
+    background: linear-gradient(135deg, rgba(56, 189, 248, 0.18), rgba(250, 204, 21, 0.09));
 }
 
 .report-actions {
@@ -1029,7 +930,7 @@ button {
 }
 
 .btn-primary {
-    color: #06110f;
+    color: #020617;
     background: linear-gradient(135deg, var(--teal), #8ee6c5);
     box-shadow: 0 10px 26px rgba(45, 212, 191, 0.18);
 }
@@ -1054,7 +955,7 @@ button {
     width: 18px;
     height: 18px;
     border: 2px solid rgba(0, 0, 0, 0.2);
-    border-top-color: #06110f;
+    border-top-color: #020617;
     border-radius: 50%;
     animation: spin 800ms linear infinite;
 }
@@ -1960,64 +1861,30 @@ button {
 
 /* CLI lab skin */
 :root {
-    --bg: #020403;
-    --surface: #050806;
-    --surface-2: #07110d;
-    --surface-3: #0b1a14;
-    --line: #1f6f4c;
-    --line-soft: #103a2a;
-    --text: #e9fff3;
-    --muted: #7ea58f;
-    --subtle: #577363;
-    --teal: #40ff9f;
-    --blue: #2db4ff;
-    --amber: #ffe36e;
-    --rose: #ff5573;
-    --green: #37ff75;
-    --violet: #78e4ff;
-    --shadow: none;
-}
-
-body[data-theme="aurora"],
-body[data-theme="graphite"],
-body[data-theme="laboratory"],
-body[data-theme="commando"] {
-    --bg: #020403;
-    --surface: #050806;
-    --surface-2: #07110d;
-    --surface-3: #0b1a14;
-    --line: #1f6f4c;
-    --line-soft: #103a2a;
-    --text: #e9fff3;
-    --muted: #7ea58f;
-    --subtle: #577363;
-    --teal: #40ff9f;
-    --blue: #2db4ff;
-    --amber: #ffe36e;
-    --rose: #ff5573;
-    --green: #37ff75;
-    --violet: #78e4ff;
+    --bg: #05070d;
+    --surface: #080d16;
+    --surface-2: #0d1420;
+    --surface-3: #151e2c;
+    --line: #334155;
+    --line-soft: #1f2937;
+    --text: #f8fbff;
+    --muted: #9ba8b8;
+    --subtle: #64748b;
+    --teal: #38bdf8;
+    --blue: #60a5fa;
+    --amber: #f59e0b;
+    --rose: #fb7185;
+    --violet: #94a3b8;
     --shadow: none;
 }
 
 body {
     background:
-        radial-gradient(circle at 50% -10%, rgba(45, 180, 255, 0.12), transparent 28rem),
-        repeating-linear-gradient(0deg, rgba(64, 255, 159, 0.035) 0 1px, transparent 1px 28px),
-        repeating-linear-gradient(90deg, rgba(64, 255, 159, 0.025) 0 1px, transparent 1px 64px),
+        radial-gradient(circle at 50% -10%, rgba(56, 189, 248, 0.12), transparent 28rem),
+        repeating-linear-gradient(0deg, rgba(148, 163, 184, 0.035) 0 1px, transparent 1px 28px),
+        repeating-linear-gradient(90deg, rgba(56, 189, 248, 0.025) 0 1px, transparent 1px 64px),
         var(--bg);
     font-family: "JetBrains Mono", "Consolas", monospace;
-}
-
-.ambient-scene span {
-    display: none;
-}
-
-.ambient-scene {
-    opacity: 0.34;
-    background:
-        repeating-linear-gradient(180deg, rgba(64, 255, 159, 0.06) 0 1px, transparent 1px 5px),
-        linear-gradient(120deg, transparent 0 42%, rgba(45, 180, 255, 0.08) 48%, transparent 55%);
 }
 
 .cinematic-overlay {
@@ -2025,7 +1892,7 @@ body {
 }
 
 .scan-beam {
-    background: linear-gradient(100deg, transparent 36%, rgba(64, 255, 159, 0.14) 50%, transparent 64%);
+    background: linear-gradient(100deg, transparent 36%, rgba(56, 189, 248, 0.14) 50%, transparent 64%);
     animation-duration: 7s;
 }
 
@@ -2108,7 +1975,6 @@ body::after {
 .toggle-line,
 .input-wrap input,
 .compact-select select,
-.theme-switcher select,
 .btn,
 .status-bar,
 .progress-log,
@@ -2126,8 +1992,8 @@ body::after {
 .capability-panel,
 .intel-panel {
     background:
-        linear-gradient(180deg, rgba(64, 255, 159, 0.035), transparent 64px),
-        rgba(2, 8, 5, 0.94);
+        linear-gradient(180deg, rgba(56, 189, 248, 0.045), transparent 64px),
+        rgba(5, 9, 16, 0.94);
     border-color: var(--line-soft);
 }
 
@@ -2141,7 +2007,7 @@ body::after {
     padding: 6px 8px;
     border-bottom: 1px solid var(--line-soft);
     color: var(--teal);
-    background: #030604;
+    background: #060a12;
     font-size: 0.72rem;
     font-weight: 800;
     letter-spacing: 0;
@@ -2157,7 +2023,7 @@ body::after {
     border: 0;
     border-bottom: 1px solid var(--line-soft);
     color: var(--teal);
-    background: #030604;
+    background: #060a12;
     opacity: 1;
     font-size: 0.72rem;
     font-weight: 800;
@@ -2171,18 +2037,17 @@ body::after {
 
 .mode-button.active,
 .btn-primary {
-    color: #020403;
+    color: #020617;
     background: var(--teal);
-    box-shadow: 0 0 22px rgba(64, 255, 159, 0.2);
+    box-shadow: 0 0 22px rgba(56, 189, 248, 0.2);
 }
 
 .btn-secondary,
 .top-metric,
 .input-wrap input,
 .compact-select select,
-.theme-switcher select,
 .toggle-line {
-    background: #030604;
+    background: #060a12;
 }
 
 .btn:hover:not(:disabled),
@@ -2191,7 +2056,7 @@ body::after {
 .graph-node:hover {
     transform: translateY(-1px);
     border-color: var(--teal);
-    box-shadow: 0 0 18px rgba(64, 255, 159, 0.13);
+    box-shadow: 0 0 18px rgba(56, 189, 248, 0.14);
 }
 
 .lab-ribbon div,
@@ -2205,7 +2070,7 @@ body::after {
 .intel-list,
 .manual-row,
 .evidence-row {
-    background: #030604;
+    background: #060a12;
     border-color: var(--line-soft);
     animation: none;
 }
@@ -2214,18 +2079,18 @@ body::after {
 .quality-block strong,
 .stat-val,
 .insight-value {
-    color: #f2fff7;
+    color: #f8fbff;
 }
 
 .product-media {
     background:
-        repeating-linear-gradient(45deg, rgba(64, 255, 159, 0.05) 0 1px, transparent 1px 12px),
-        #010201;
+        repeating-linear-gradient(45deg, rgba(56, 189, 248, 0.05) 0 1px, transparent 1px 12px),
+        #03060d;
 }
 
 .product-card {
     border-color: var(--line-soft);
-    background: #030604;
+    background: #060a12;
 }
 
 .product-domain,
@@ -2237,18 +2102,18 @@ body::after {
 }
 
 .data-table th {
-    background: #030604;
+    background: #060a12;
     color: var(--teal);
 }
 
 .data-table td {
-    color: #d9ffe8;
+    color: #dbeafe;
 }
 
 .progress-log,
 .raw-json {
-    background: #010201;
-    color: #d9ffe8;
+    background: #03060d;
+    color: #dbeafe;
     font-family: "JetBrains Mono", "Consolas", monospace;
 }
 
@@ -2259,7 +2124,7 @@ body::after {
 
 .badge {
     border-radius: 2px;
-    background: #020403;
+    background: #05070d;
 }
 
 @media (max-width: 900px) {
@@ -2483,7 +2348,7 @@ body::after {
 .result-item,
 .source-health-row,
 .review-card {
-    background: #020403;
+    background: #05070d;
 }
 
 .btn,

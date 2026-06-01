@@ -55,6 +55,7 @@ from smart_scraper.intelligence import (
 from smart_scraper.source_intelligence import (
     build_marketplace_sources,
     build_regional_queries,
+    catalog_stats,
     get_region,
     rank_sources,
 )
@@ -272,27 +273,42 @@ def api_search():
             response["cached"] = True
             return jsonify(response)
 
+        region_meta = get_region(region_code, custom_country, custom_currency)
+        smart_pool_limit = 360 if (region_code or "GLOBAL").upper() == "GLOBAL" else max(90, max_results * 5)
+        search_variant_limit = 3 if (region_code or "GLOBAL").upper() == "GLOBAL" else 5
+
         engine = ProductSearchEngine()
         discovered = []
         query_variants = build_regional_queries(product_name, region_code, custom_country, custom_currency)
-        for query_variant in query_variants[:3]:
+        for query_variant in query_variants[:search_variant_limit]:
             discovered.extend(engine.search(query_variant, max_results=max(6, max_results // 3)))
         engine.close()
         targeted = build_marketplace_sources(
             product_name,
-            limit=24,
+            limit=smart_pool_limit,
             region_code=region_code,
             custom_country=custom_country,
             custom_currency=custom_currency,
         )
-        results = rank_sources(product_name, targeted + discovered, max_results=max_results)
+        source_pool = targeted + discovered
+        results = rank_sources(
+            product_name,
+            source_pool,
+            max_results=max_results,
+            region_code=region_code,
+            custom_country=custom_country,
+            custom_currency=custom_currency,
+        )
         payload = {
             "results": results,
             "count": len(results),
-            "region": get_region(region_code, custom_country, custom_currency),
+            "region": region_meta,
             "query_variants": query_variants,
             "cached": False,
             "capability_count": len(CAPABILITY_CATALOG),
+            "catalog": catalog_stats(),
+            "source_pool_count": len(source_pool),
+            "selection_policy": "strict_country" if (region_code or "GLOBAL").upper() != "GLOBAL" else "worldwide_catalog",
         }
         _cache_set(search_cache, cache_key, payload)
         return jsonify(payload)
@@ -703,7 +719,7 @@ def _canonical_url_key(url: str) -> str:
             query.append((key_lower, value))
         normalized = parsed._replace(
             scheme=parsed.scheme.lower(),
-            netloc=parsed.netloc.lower().lstrip("www."),
+            netloc=parsed.netloc.lower().removeprefix("www."),
             path=(parsed.path or "/").rstrip("/") or "/",
             params="",
             query=urlencode(sorted(query), doseq=True),
@@ -754,7 +770,7 @@ def _normalize_product_media(product: ProductData):
 
 def _safe_domain(url: str) -> str:
     try:
-        return urlparse(url).netloc.lower().lstrip("www.")
+        return urlparse(url).netloc.lower().removeprefix("www.")
     except Exception:
         return ""
 
