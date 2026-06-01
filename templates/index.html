@@ -139,6 +139,13 @@
                         </select>
                     </label>
                     <label class="compact-select">
+                        <span>Runtime</span>
+                        <select id="runtimeModeSelect">
+                            <option value="public" selected>Public</option>
+                            <option value="local_power">Local Power</option>
+                        </select>
+                    </label>
+                    <label class="compact-select">
                         <span>Depth</span>
                         <select id="maxResultsSelect">
                             <option value="10">10</option>
@@ -208,6 +215,24 @@
                 <div id="insightsGrid" class="insights-grid"></div>
                 <div id="qualityGrid" class="quality-grid"></div>
 
+                <div class="intel-grid">
+                    <section id="marketIntelSection" class="intel-panel" style="display:none" aria-labelledby="marketIntelTitle">
+                        <div class="subhead" id="marketIntelTitle">Market Intel</div>
+                        <div id="marketIntelBody"></div>
+                    </section>
+                    <section id="riskIntelSection" class="intel-panel" style="display:none" aria-labelledby="riskIntelTitle">
+                        <div class="subhead" id="riskIntelTitle">Risk Intel</div>
+                        <div id="riskIntelBody"></div>
+                    </section>
+                    <section id="manualReviewSection" class="intel-panel manual-review-panel" style="display:none" aria-labelledby="manualReviewTitle">
+                        <div class="subhead subhead-action" id="manualReviewTitle">
+                            <span>Manual Review Queue</span>
+                            <span id="manualReviewCount" class="badge warn">0</span>
+                        </div>
+                        <div id="manualReviewList"></div>
+                    </section>
+                </div>
+
                 <div class="dashboard-tools">
                     <label class="input-wrap filter-wrap">
                         <span>Filter</span>
@@ -219,6 +244,8 @@
                             <option value="trust">Trust</option>
                             <option value="match">Match</option>
                             <option value="quality">Quality</option>
+                            <option value="risk">Risk</option>
+                            <option value="deal">Deal</option>
                             <option value="priceLow">Price Low</option>
                             <option value="priceHigh">Price High</option>
                         </select>
@@ -234,6 +261,8 @@
                             <option value="warnings">Warnings</option>
                             <option value="outliers">Price Outliers</option>
                             <option value="duplicates">Duplicates</option>
+                            <option value="highrisk">High Risk</option>
+                            <option value="deals">Best Deals</option>
                         </select>
                     </label>
                 </div>
@@ -257,6 +286,8 @@
                                 <th>Availability</th>
                                 <th>Match</th>
                                 <th>Quality</th>
+                                <th>Risk</th>
+                                <th>Deal</th>
                                 <th>Grade</th>
                                 <th>Warnings</th>
                             </tr>

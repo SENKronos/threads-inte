@@ -14,6 +14,7 @@ document.addEventListener("DOMContentLoaded", () => {
         customCountryInput: document.getElementById("customCountryInput"),
         currencyInput: document.getElementById("currencyInput"),
         confidenceSelect: document.getElementById("confidenceSelect"),
+        runtimeModeSelect: document.getElementById("runtimeModeSelect"),
         maxResultsSelect: document.getElementById("maxResultsSelect"),
         searchBtn: document.getElementById("searchBtn"),
         searchStatus: document.getElementById("searchStatus"),
@@ -29,6 +30,13 @@ document.addEventListener("DOMContentLoaded", () => {
         statsRow: document.getElementById("statsRow"),
         insightsGrid: document.getElementById("insightsGrid"),
         qualityGrid: document.getElementById("qualityGrid"),
+        marketIntelSection: document.getElementById("marketIntelSection"),
+        marketIntelBody: document.getElementById("marketIntelBody"),
+        riskIntelSection: document.getElementById("riskIntelSection"),
+        riskIntelBody: document.getElementById("riskIntelBody"),
+        manualReviewSection: document.getElementById("manualReviewSection"),
+        manualReviewList: document.getElementById("manualReviewList"),
+        manualReviewCount: document.getElementById("manualReviewCount"),
         productsGrid: document.getElementById("productsGrid"),
         dataTableBody: document.getElementById("dataTableBody"),
         sourceHealthSection: document.getElementById("sourceHealthSection"),
@@ -81,6 +89,10 @@ document.addEventListener("DOMContentLoaded", () => {
         sources: [],
         products: [],
         summary: {},
+        marketIntel: {},
+        riskIntel: {},
+        manualReviewQueue: [],
+        runtimeMode: "public",
         currentJobId: null,
         allSelected: true,
         region: null,
@@ -233,6 +245,10 @@ document.addEventListener("DOMContentLoaded", () => {
         state.sources = [];
         state.products = [];
         state.summary = {};
+        state.marketIntel = {};
+        state.riskIntel = {};
+        state.manualReviewQueue = [];
+        state.runtimeMode = "public";
         state.currentJobId = null;
         state.region = null;
         state.queryVariants = [];
@@ -245,6 +261,13 @@ document.addEventListener("DOMContentLoaded", () => {
         els.dataTableBody.innerHTML = "";
         els.insightsGrid.innerHTML = "";
         els.qualityGrid.innerHTML = "";
+        els.marketIntelBody.innerHTML = "";
+        els.riskIntelBody.innerHTML = "";
+        els.manualReviewList.innerHTML = "";
+        els.manualReviewCount.textContent = "0";
+        els.marketIntelSection.style.display = "none";
+        els.riskIntelSection.style.display = "none";
+        els.manualReviewSection.style.display = "none";
         els.sourceHealthList.innerHTML = "";
         els.sourceHealthSection.style.display = "none";
         els.reviewsSection.style.display = "none";
@@ -346,6 +369,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     custom_country: els.customCountryInput.value.trim(),
                     custom_currency: els.currencyInput.value.trim(),
                     verification_mode: els.confidenceSelect.value,
+                    runtime_mode: els.runtimeModeSelect.value,
                 }),
             });
             const data = await res.json();
@@ -374,7 +398,7 @@ document.addEventListener("DOMContentLoaded", () => {
             if (data.type === "heartbeat") return;
 
             if (data.type === "start") {
-                appendLog(`Started run for ${data.total} sources with ${data.workers || 1} worker(s) | ${data.verification_mode || "balanced"} mode`, "info");
+                appendLog(`Started run for ${data.total} sources with ${data.workers || 1} worker(s) | ${data.verification_mode || "balanced"} | ${data.runtime_mode || "public"} runtime`, "info");
                 return;
             }
 
@@ -427,6 +451,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (data.status === "fetching") appendLog(`Fetching${domain}: ${data.url}`, "info");
         if (data.status === "extracting") appendLog(`Extracting: ${data.url}`, "info");
         if (data.status === "failed") appendLog(`Fetch failed: ${data.url}`, "error");
+        if (data.status === "manual_review") appendLog(`Manual review queued: ${data.domain || domainFromUrl(data.url)}${data.error ? ` | ${data.error}` : ""}`, "warn");
         if (data.status === "no_product") appendLog(`Rejected/no verified product: ${data.url}${data.error ? ` | ${data.error}` : ""}`, "warn");
         if (data.status === "error") appendLog(data.error || `Error: ${data.url}`, "error");
         if (data.status === "finished") appendLog(`Finished ${data.domain || domainFromUrl(data.url)} in ${data.duration || "?"}s`, "success");
@@ -440,6 +465,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
             state.products = (data.products || []).map((product, index) => ({ ...product, _ui_id: index }));
             state.summary = data.market_summary || {};
+            state.marketIntel = data.market_intel || {};
+            state.riskIntel = data.risk_intel || {};
+            state.manualReviewQueue = data.manual_review_queue || [];
+            state.runtimeMode = data.runtime_mode || state.summary.runtime_mode || "public";
             renderDashboard();
         } catch (err) {
             appendLog(err.message, "error");
@@ -451,6 +480,7 @@ document.addEventListener("DOMContentLoaded", () => {
         renderStats();
         renderInsights();
         renderQualityGrid();
+        renderIntelPanels();
         renderSourceHealth();
         renderProducts();
         renderReviews();
@@ -475,8 +505,10 @@ document.addEventListener("DOMContentLoaded", () => {
             statCard(summary.collapsed_duplicates || 0, "Duplicates collapsed"),
             statCard(summary.worker_count || 1, "Parallel workers"),
             statCard(summary.failure_count || 0, "Failed sources"),
+            statCard(summary.manual_review_count || state.manualReviewQueue.length || 0, "Manual review"),
             statCard(summary.warning_count || countWarnings(products), "Accuracy warnings"),
             statCard(summary.verification_label || "Balanced", "Confidence mode"),
+            statCard((summary.runtime_mode || state.runtimeMode || "public").replace("_", " "), "Runtime"),
         ].join("");
     }
 
@@ -485,14 +517,18 @@ document.addEventListener("DOMContentLoaded", () => {
         const best = summary.best_product;
         const cheapest = summary.cheapest_trusted;
         const duplicateCount = (summary.duplicate_groups || []).reduce((sum, group) => sum + group.count, 0);
+        const bestDeal = state.marketIntel.best_deal;
+        const riskSummary = state.riskIntel.summary || {};
 
         els.insightsGrid.innerHTML = [
             insightCard("Best Match", best ? productRefText(best) : "No confident winner yet", best ? best.domain : "Run more sources"),
-            insightCard("Cheapest Trusted", cheapest ? productRefText(cheapest) : "No trusted price yet", cheapest ? cheapest.domain : "Trust threshold not met"),
+            insightCard("Best Deal", bestDeal ? productRefText(bestDeal) : cheapest ? productRefText(cheapest) : "No trusted price yet", bestDeal ? bestDeal.domain : cheapest ? cheapest.domain : "Trust threshold not met"),
             insightCard("Duplicate Signals", duplicateCount ? `${duplicateCount} products in duplicate groups` : "No duplicates detected", `${(summary.duplicate_groups || []).length} groups`),
             insightCard("Price Consensus", priceConsensusText(summary.price_consensus), `${(summary.price_consensus || {}).sample_size || 0} priced samples`),
             insightCard("Source Health", `${(summary.source_health || []).length} domains analyzed`, `${summary.failure_count || 0} failed`),
             insightCard("Evidence", `${summary.evidence_total || 0} evidence signals`, `${formatPercent(summary.avg_field_coverage || 0)} field coverage`),
+            insightCard("Manual Review", `${state.manualReviewQueue.length || 0} queued`, "Blocked, JS-only, or unverified"),
+            insightCard("Risk Review", `${riskSummary.high_risk_count || 0} high risk`, `${riskSummary.review_count || 0} needs review`),
         ].join("");
     }
 
@@ -503,16 +539,105 @@ document.addEventListener("DOMContentLoaded", () => {
         const brands = summary.brand_counts || {};
         const availability = summary.availability_counts || {};
         const rejectionReasons = summary.rejection_reasons || {};
+        const fieldConfidence = summary.field_confidence || {};
+        const riskLevels = (state.riskIntel.summary || {}).risk_levels || {};
         els.qualityGrid.innerHTML = [
             qualityBlock("Data Grades", compactCounts(grades, "No grades")),
             qualityBlock("Currencies", compactCounts(currencies, "No currency")),
             qualityBlock("Brands", compactCounts(brands, "No brand")),
             qualityBlock("Availability", compactCounts(availability, "No availability")),
             qualityBlock("Rejected Noise", compactCounts(rejectionReasons, "No rejected noise")),
+            qualityBlock("Field Confidence", compactCounts(fieldConfidence, "No fields")),
+            qualityBlock("Risk Levels", compactCounts(riskLevels, "No risk")),
             qualityBlock("Mode", summary.verification_label || "Balanced"),
             qualityBlock("Accuracy Layers", `${(summary.accuracy_layers || []).length || 0} active`),
             qualityBlock("Media", `${summary.image_count || 0} image-backed results`),
         ].join("");
+    }
+
+    function renderIntelPanels() {
+        renderMarketIntel();
+        renderRiskIntel();
+        renderManualReviewQueue();
+    }
+
+    function renderMarketIntel() {
+        const intel = state.marketIntel || {};
+        const summary = intel.summary || {};
+        const hasIntel = Object.keys(summary).length || intel.best_deal || (intel.source_comparison || []).length;
+        if (!hasIntel) {
+            els.marketIntelSection.style.display = "none";
+            return;
+        }
+
+        const bestDeal = intel.best_deal;
+        const strongest = intel.strongest_evidence;
+        els.marketIntelSection.style.display = "block";
+        els.marketIntelBody.innerHTML = `
+            <div class="intel-snapshot">
+                ${intelMetric("Median", summary.median_price ? formatNumber(summary.median_price) : "N/A")}
+                ${intelMetric("Priced", summary.priced_products || 0)}
+                ${intelMetric("Sources", summary.source_count || 0)}
+                ${intelMetric("Sellers", summary.seller_count || 0)}
+            </div>
+            <div class="intel-split">
+                ${intelFocus("Best Deal", bestDeal ? productRefText(bestDeal) : "No priced deal yet", bestDeal ? bestDeal.domain : "")}
+                ${intelFocus("Strongest Evidence", strongest ? `${formatPercent(strongest.trust_score || 0)} trust` : "No strong source yet", strongest ? strongest.domain : "")}
+            </div>
+            ${priceBandChart(intel.price_bands)}
+            ${comparisonList("Source Bench", intel.source_comparison || [], (row) => `${row.domain || "unknown"} | ${row.products || 0} products | ${formatPercent(row.avg_trust || 0)} trust`)}
+            ${recommendationList("Market Notes", intel.recommendations || [])}
+        `;
+    }
+
+    function renderRiskIntel() {
+        const intel = state.riskIntel || {};
+        const summary = intel.summary || {};
+        const hasIntel = Object.keys(summary).length || (intel.highest_risk || []).length;
+        if (!hasIntel) {
+            els.riskIntelSection.style.display = "none";
+            return;
+        }
+
+        els.riskIntelSection.style.display = "block";
+        els.riskIntelBody.innerHTML = `
+            <div class="intel-snapshot">
+                ${intelMetric("High Risk", summary.high_risk_count || 0)}
+                ${intelMetric("Review", summary.review_count || 0)}
+                ${intelMetric("Levels", Object.keys(summary.risk_levels || {}).length)}
+            </div>
+            <div class="chip-cloud">${countChips(summary.risk_levels || {}, "No risk levels")}</div>
+            ${comparisonList("Highest Risk", intel.highest_risk || [], (row) => `${row.risk_level || "unknown"} | ${formatPercent(row.risk_score || 0)} | ${row.domain || "unknown"}`)}
+            ${recommendationList("Risk Notes", intel.recommendations || [])}
+        `;
+    }
+
+    function renderManualReviewQueue() {
+        const queue = state.manualReviewQueue || [];
+        els.manualReviewCount.textContent = String(queue.length);
+        if (!queue.length) {
+            els.manualReviewSection.style.display = "none";
+            return;
+        }
+
+        els.manualReviewSection.style.display = "block";
+        els.manualReviewList.innerHTML = queue.slice(0, 16).map((item) => `
+            <article class="manual-row">
+                <div class="manual-priority">P${escapeHtml(item.priority || 0)}</div>
+                <div>
+                    <strong>${escapeHtml(item.domain || domainFromUrl(item.url) || "unknown")}</strong>
+                    <p>${escapeHtml(item.reason || "Manual review required")}</p>
+                    <div class="signal-row">
+                        ${item.protection ? `<span class="badge warn">${escapeHtml(item.protection)}</span>` : '<span class="badge">manual</span>'}
+                        ${item.status_code ? `<span class="badge">HTTP ${escapeHtml(item.status_code)}</span>` : ""}
+                        ${item.retry_result ? `<span class="badge">${escapeHtml(item.retry_result)}</span>` : ""}
+                    </div>
+                    <small>${escapeHtml(item.recommended_action || "Open manually and verify evidence.")}</small>
+                </div>
+                ${item.url ? `<a class="btn btn-secondary btn-compact" href="${escapeAttr(safeUrl(item.url))}" target="_blank" rel="noreferrer"><i data-lucide="external-link"></i> Open</a>` : ""}
+            </article>
+        `).join("");
+        refreshIcons();
     }
 
     function renderProducts() {
@@ -560,6 +685,8 @@ document.addEventListener("DOMContentLoaded", () => {
             if (lens === "warnings" && !(p.accuracy_warnings || []).length) return false;
             if (lens === "outliers" && !(p.custom_fields || {}).price_outlier) return false;
             if (lens === "duplicates" && !((p.custom_fields || {}).duplicate_group || (p.custom_fields || {}).display_collapsed_duplicates)) return false;
+            if (lens === "highrisk" && !["critical", "high"].includes((p.custom_fields || {}).risk_level)) return false;
+            if (lens === "deals" && !((p.custom_fields || {}).deal_score >= 0.65)) return false;
             return true;
         });
 
@@ -581,6 +708,8 @@ document.addEventListener("DOMContentLoaded", () => {
         if (mode === "priceHigh") return numericPrice(b, -1) - numericPrice(a, -1);
         if (mode === "match") return (b.match_score || 0) - (a.match_score || 0);
         if (mode === "quality") return (b.quality_score || b.extraction_confidence || 0) - (a.quality_score || a.extraction_confidence || 0);
+        if (mode === "risk") return ((b.custom_fields || {}).risk_score || 0) - ((a.custom_fields || {}).risk_score || 0);
+        if (mode === "deal") return ((b.custom_fields || {}).deal_score || 0) - ((a.custom_fields || {}).deal_score || 0);
         return trustScore(b) - trustScore(a);
     }
 
@@ -590,6 +719,8 @@ document.addEventListener("DOMContentLoaded", () => {
         const warnClass = warnings.length > 2 ? "bad" : "warn";
         const custom = p.custom_fields || {};
         const reasons = custom.confidence_reasons || [];
+        const riskLevel = custom.risk_level || "";
+        const riskClass = riskLevel === "critical" || riskLevel === "high" ? "bad" : riskLevel === "medium" ? "warn" : "ecom";
         return `
             <article class="product-card" data-product-id="${p._ui_id}">
                 <div class="product-media">
@@ -611,11 +742,15 @@ document.addEventListener("DOMContentLoaded", () => {
                         ${custom.duplicate_count ? `<span class="badge source">${custom.duplicate_count} duplicates</span>` : ""}
                         ${custom.display_collapsed_duplicates ? `<span class="badge source">${custom.display_collapsed_duplicates} collapsed</span>` : ""}
                         ${custom.price_outlier ? '<span class="badge bad">Outlier</span>' : ""}
+                        ${riskLevel ? `<span class="badge ${riskClass}">Risk ${escapeHtml(riskLevel)}</span>` : ""}
+                        ${custom.deal_score ? `<span class="badge ecom">Deal ${formatPercent(custom.deal_score)}</span>` : ""}
+                        ${custom.price_position ? `<span class="badge">${escapeHtml(custom.price_position.replace("_", " "))}</span>` : ""}
                     </div>
                     <div class="score-row">
                         ${scoreLine("Trust", trustScore(p), "trust")}
                         ${scoreLine("Match", p.match_score || 0, "match")}
                         ${scoreLine("Quality", p.quality_score || p.extraction_confidence || 0, "quality")}
+                        ${scoreLine("Risk", custom.risk_score || 0, "risk")}
                     </div>
                     <div class="warning-list">
                         ${warnings.length ? warnings.slice(0, 2).map((w) => `<span class="badge ${warnClass}">${escapeHtml(w)}</span>`).join("") : reasons.slice(0, 2).map((r) => `<span class="badge ecom">${escapeHtml(r)}</span>`).join("") || '<span class="badge ecom">No warnings</span>'}
@@ -653,6 +788,8 @@ document.addEventListener("DOMContentLoaded", () => {
                     <td>${escapeHtml(p.availability || "N/A")}</td>
                     <td>${formatPercent(p.match_score || 0)}</td>
                     <td>${formatPercent(p.quality_score || p.extraction_confidence || 0)}</td>
+                    <td>${escapeHtml(custom.risk_level || "low")} ${formatPercent(custom.risk_score || 0)}</td>
+                    <td>${custom.deal_score ? formatPercent(custom.deal_score) : "N/A"}</td>
                     <td>${escapeHtml(custom.data_grade || "D")}</td>
                     <td>${warnings.length ? escapeHtml(String(warnings.length)) : "0"}${custom.price_outlier ? " + outlier" : ""}</td>
                 </tr>
@@ -733,6 +870,9 @@ document.addEventListener("DOMContentLoaded", () => {
         const custom = product.custom_fields || {};
         const specs = Object.entries(product.specifications || {}).slice(0, 18);
         const images = Array.isArray(product.images) ? product.images.slice(0, 6) : [];
+        const fieldConfidence = custom.field_confidence || {};
+        const evidenceTrail = custom.evidence_trail || [];
+        const riskReasons = custom.risk_reasons || [];
 
         els.detailContent.innerHTML = `
             <div class="drawer-header">
@@ -744,6 +884,9 @@ document.addEventListener("DOMContentLoaded", () => {
                 ${statCard(formatPercent(trustScore(product)), "Trust")}
                 ${statCard(formatPercent(product.match_score || 0), "Match")}
                 ${statCard(formatPercent(product.quality_score || product.extraction_confidence || 0), "Quality")}
+                ${statCard(formatPercent(custom.risk_score || 0), "Risk")}
+                ${statCard(custom.deal_score ? formatPercent(custom.deal_score) : "N/A", "Deal")}
+                ${statCard(custom.price_position ? custom.price_position.replace("_", " ") : "N/A", "Price Position")}
             </div>
             <div class="drawer-facts">
                 ${factRow("Price", formatProductPrice(product))}
@@ -754,6 +897,8 @@ document.addEventListener("DOMContentLoaded", () => {
                 ${factRow("Fetch", custom.fetch_seconds ? `${custom.fetch_seconds}s, HTTP ${custom.http_status || "?"}` : "N/A")}
                 ${factRow("Correctness", custom.correctness_verdict || "N/A")}
                 ${factRow("Data Grade", custom.data_grade || "N/A")}
+                ${factRow("Risk Level", custom.risk_level || "N/A")}
+                ${factRow("Deal Score", custom.deal_score ? formatPercent(custom.deal_score) : "N/A")}
                 ${factRow("Evidence", custom.evidence_count ? `${custom.evidence_count} signal(s)` : "N/A")}
                 ${factRow("Duplicate Group", custom.duplicate_group ? `${custom.duplicate_group} (${custom.duplicate_count || 1})` : "N/A")}
                 ${factRow("Collapsed Sources", custom.display_collapsed_duplicates || "N/A")}
@@ -762,6 +907,30 @@ document.addEventListener("DOMContentLoaded", () => {
                 <h3>Confidence Reasons</h3>
                 <div class="warning-list">
                     ${(custom.confidence_reasons || []).length ? custom.confidence_reasons.map((w) => `<span class="badge ecom">${escapeHtml(w)}</span>`).join("") : '<span class="badge">No reasons recorded</span>'}
+                </div>
+            </div>
+            <div class="drawer-section">
+                <h3>Field Confidence</h3>
+                <div class="field-confidence-list">
+                    ${Object.entries(fieldConfidence).length ? Object.entries(fieldConfidence).map(([key, value]) => miniMeter(key, value)).join("") : '<span class="badge">No field confidence recorded</span>'}
+                </div>
+            </div>
+            <div class="drawer-section">
+                <h3>Risk Reasons</h3>
+                <div class="warning-list">
+                    ${riskReasons.length ? riskReasons.map((w) => `<span class="badge ${custom.risk_score >= 0.55 ? "bad" : "warn"}">${escapeHtml(w)}</span>`).join("") : '<span class="badge ecom">No major risk flags</span>'}
+                </div>
+            </div>
+            <div class="drawer-section">
+                <h3>Evidence Trail</h3>
+                <div class="evidence-list">
+                    ${evidenceTrail.length ? evidenceTrail.map((item) => `
+                        <div class="evidence-row">
+                            <strong>${escapeHtml(item.type || "signal")}</strong>
+                            <span>${escapeHtml(item.label || "")}</span>
+                            <small>${formatPercent(item.confidence || 0)}</small>
+                        </div>
+                    `).join("") : '<span class="badge">No evidence trail recorded</span>'}
                 </div>
             </div>
             <div class="drawer-section">
@@ -793,7 +962,14 @@ document.addEventListener("DOMContentLoaded", () => {
                     match_score: product.match_score,
                     quality_score: product.quality_score,
                     price_outlier: custom.price_outlier,
+                    price_position: custom.price_position,
+                    deal_score: custom.deal_score,
+                    risk_score: custom.risk_score,
+                    risk_level: custom.risk_level,
+                    risk_reasons: custom.risk_reasons,
                     data_grade: custom.data_grade,
+                    field_confidence: custom.field_confidence,
+                    evidence_trail: custom.evidence_trail,
                     confidence_reasons: custom.confidence_reasons,
                     duplicate_sources: custom.duplicate_sources,
                     signature: custom.signature,
@@ -965,6 +1141,7 @@ document.addEventListener("DOMContentLoaded", () => {
         els.currencyInput.value = "";
         els.maxResultsSelect.value = "15";
         els.confidenceSelect.value = "balanced";
+        els.runtimeModeSelect.value = "public";
         els.filterInput.value = "";
         els.sortSelect.value = "trust";
         els.lensSelect.value = "all";
@@ -1347,6 +1524,59 @@ document.addEventListener("DOMContentLoaded", () => {
         `;
     }
 
+    function intelMetric(label, value) {
+        return `
+            <div class="intel-metric">
+                <strong>${escapeHtml(String(value))}</strong>
+                <span>${escapeHtml(label)}</span>
+            </div>
+        `;
+    }
+
+    function intelFocus(title, value, meta) {
+        return `
+            <div class="intel-focus">
+                <span>${escapeHtml(title)}</span>
+                <strong>${escapeHtml(value || "N/A")}</strong>
+                <small>${escapeHtml(meta || "")}</small>
+            </div>
+        `;
+    }
+
+    function priceBandChart(bands) {
+        const entries = ["low", "mid", "high"].map((name) => {
+            const band = (bands || {})[name] || {};
+            return `
+                <div class="band-segment ${name}">
+                    <strong>${escapeHtml(name.toUpperCase())}</strong>
+                    <span>${escapeHtml(band.min ?? "N/A")} - ${escapeHtml(band.max ?? "N/A")}</span>
+                    <small>${escapeHtml(band.count || 0)} item(s)</small>
+                </div>
+            `;
+        }).join("");
+        return `<div class="price-band-chart">${entries}</div>`;
+    }
+
+    function comparisonList(title, rows, formatter) {
+        const items = (rows || []).slice(0, 6);
+        return `
+            <div class="intel-list">
+                <strong>${escapeHtml(title)}</strong>
+                ${items.length ? items.map((row) => `<span>${escapeHtml(formatter(row))}</span>`).join("") : '<span>No data yet</span>'}
+            </div>
+        `;
+    }
+
+    function recommendationList(title, notes) {
+        const items = (notes || []).slice(0, 5);
+        return `
+            <div class="intel-list">
+                <strong>${escapeHtml(title)}</strong>
+                ${items.length ? items.map((note) => `<span>${escapeHtml(note)}</span>`).join("") : '<span>No recommendation generated.</span>'}
+            </div>
+        `;
+    }
+
     function qualityBlock(title, value) {
         return `
             <div class="quality-block">
@@ -1359,7 +1589,7 @@ document.addEventListener("DOMContentLoaded", () => {
     function compactCounts(counts, emptyLabel) {
         const entries = Object.entries(counts || {}).filter(([, value]) => Number(value) > 0).slice(0, 3);
         if (!entries.length) return emptyLabel;
-        return entries.map(([key, value]) => `${key}:${value}`).join(" | ");
+        return entries.map(([key, value]) => `${key}:${Number(value) > 0 && Number(value) <= 1 ? formatPercent(value) : value}`).join(" | ");
     }
 
     function priceConsensusText(consensus) {

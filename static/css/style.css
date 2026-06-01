@@ -1482,6 +1482,7 @@ button {
 
 .meter.match span { background: var(--blue); }
 .meter.quality span { background: var(--amber); }
+.meter.risk span { background: var(--rose); }
 
 .warning-list {
     display: flex;
@@ -1517,7 +1518,7 @@ button {
 .data-table {
     width: 100%;
     border-collapse: collapse;
-    min-width: 980px;
+    min-width: 1120px;
 }
 
 .data-table th,
@@ -1600,6 +1601,193 @@ button {
 .mini-meter strong {
     color: var(--text);
     font-size: 0.76rem;
+}
+
+.intel-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+    gap: 12px;
+    margin: 0 0 14px;
+}
+
+.intel-panel {
+    min-width: 0;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface);
+    overflow: hidden;
+}
+
+.manual-review-panel {
+    grid-column: 1 / -1;
+}
+
+#marketIntelBody,
+#riskIntelBody,
+#manualReviewList {
+    display: grid;
+    gap: 10px;
+    padding: 12px;
+}
+
+.intel-snapshot {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.intel-metric,
+.intel-focus,
+.band-segment,
+.intel-list,
+.manual-row,
+.evidence-row {
+    min-width: 0;
+    border: 1px solid var(--line-soft);
+    border-radius: 8px;
+    background: var(--surface-2);
+}
+
+.intel-metric {
+    padding: 10px;
+}
+
+.intel-metric strong {
+    display: block;
+    font-size: 1rem;
+    overflow-wrap: anywhere;
+}
+
+.intel-metric span,
+.intel-focus span,
+.intel-focus small,
+.band-segment span,
+.band-segment small,
+.intel-list span,
+.manual-row p,
+.manual-row small,
+.evidence-row span,
+.evidence-row small {
+    color: var(--muted);
+    font-size: 0.78rem;
+}
+
+.intel-split {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.intel-focus {
+    display: grid;
+    gap: 5px;
+    padding: 10px;
+}
+
+.intel-focus strong {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text);
+}
+
+.price-band-chart {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.band-segment {
+    padding: 10px;
+    border-top: 3px solid var(--teal);
+}
+
+.band-segment.mid {
+    border-top-color: var(--amber);
+}
+
+.band-segment.high {
+    border-top-color: var(--rose);
+}
+
+.band-segment strong {
+    display: block;
+    margin-bottom: 4px;
+}
+
+.intel-list {
+    display: grid;
+    gap: 7px;
+    padding: 10px;
+}
+
+.intel-list > strong {
+    color: var(--teal);
+    font-size: 0.76rem;
+    text-transform: uppercase;
+}
+
+.intel-list span {
+    display: block;
+    overflow-wrap: anywhere;
+}
+
+.chip-cloud {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.manual-row {
+    display: grid;
+    grid-template-columns: 48px minmax(0, 1fr) auto;
+    gap: 10px;
+    align-items: center;
+    padding: 10px;
+}
+
+.manual-priority {
+    width: 38px;
+    height: 38px;
+    display: grid;
+    place-items: center;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    color: var(--amber);
+    background: #050707;
+    font-family: "JetBrains Mono", "Consolas", monospace;
+    font-size: 0.76rem;
+    font-weight: 800;
+}
+
+.manual-row strong,
+.manual-row p,
+.manual-row small {
+    display: block;
+    min-width: 0;
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.field-confidence-list,
+.evidence-list {
+    display: grid;
+    gap: 8px;
+}
+
+.evidence-row {
+    display: grid;
+    grid-template-columns: 96px minmax(0, 1fr) 48px;
+    gap: 8px;
+    align-items: center;
+    padding: 9px;
+}
+
+.evidence-row strong {
+    color: var(--teal);
+    font-size: 0.76rem;
+    overflow-wrap: anywhere;
 }
 
 .reviews-list {
@@ -1702,7 +1890,7 @@ button {
 
 .drawer-score-grid {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
     gap: 10px;
     margin: 16px 0;
 }
@@ -1899,6 +2087,14 @@ body::after {
 .quality-block,
 .product-card,
 .review-card,
+.intel-panel,
+.intel-metric,
+.intel-focus,
+.band-segment,
+.intel-list,
+.manual-row,
+.manual-priority,
+.evidence-row,
 .detail-section,
 .osint-summary,
 .identity-graph-wrap,
@@ -1927,7 +2123,8 @@ body::after {
 .query-panel,
 .workspace-panel,
 .dashboard,
-.capability-panel {
+.capability-panel,
+.intel-panel {
     background:
         linear-gradient(180deg, rgba(64, 255, 159, 0.035), transparent 64px),
         rgba(2, 8, 5, 0.94);
@@ -2001,7 +2198,13 @@ body::after {
 .capability-chip,
 .quality-block,
 .stat-card,
-.insight-card {
+.insight-card,
+.intel-metric,
+.intel-focus,
+.band-segment,
+.intel-list,
+.manual-row,
+.evidence-row {
     background: #030604;
     border-color: var(--line-soft);
     animation: none;
@@ -2072,6 +2275,7 @@ body::after {
     .stats-row,
     .insights-grid,
     .quality-grid,
+    .intel-snapshot,
     .lab-ribbon {
         grid-template-columns: repeat(3, 1fr);
     }
@@ -2083,7 +2287,8 @@ body::after {
     .osint-form,
     .ops-grid,
     .osint-result-layout,
-    .finding-row {
+    .finding-row,
+    .intel-grid {
         grid-template-columns: 1fr;
     }
 
@@ -2117,6 +2322,7 @@ body::after {
     .stats-row,
     .insights-grid,
     .quality-grid,
+    .intel-snapshot,
     .capability-grid,
     .drawer-score-grid,
     .lab-ribbon {
@@ -2124,7 +2330,11 @@ body::after {
     }
 
     .source-health-row,
-    .fact-row {
+    .fact-row,
+    .manual-row,
+    .evidence-row,
+    .intel-split,
+    .price-band-chart {
         grid-template-columns: 1fr;
     }
 
@@ -2248,7 +2458,7 @@ body::after {
 }
 
 .score-row {
-    grid-template-columns: repeat(3, minmax(140px, 1fr));
+    grid-template-columns: repeat(4, minmax(128px, 1fr));
     gap: 8px;
 }
 
