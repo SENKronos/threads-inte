@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 
 
 class PageFetcher:
-    """Handles HTTP requests with advanced anti-bot bypass and stealth request headers."""
+    """Handles respectful public HTTP requests and source-health diagnostics."""
 
     def __init__(self, config: ScraperConfig):
         self.config = config
@@ -36,7 +36,7 @@ class PageFetcher:
 
     def fetch(self, url: str) -> Optional[Tuple[str, int]]:
         """
-        Fetch a URL using the advanced stealth request mechanism.
+        Fetch a URL using the shared public session-health layer.
         Returns (html_content, status_code) or None on failure.
         """
         return self.stealth.fetch(

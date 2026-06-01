@@ -60,10 +60,13 @@ class ProductExtractor:
         # Strategy 3: Microdata (itemprop attributes)
         self._extract_from_microdata(soup, url, product)
 
-        # Strategy 4: Heuristic CSS selectors
+        # Strategy 4: RDFa and microformats
+        self._extract_from_rdfa_microformats(soup, url, product)
+
+        # Strategy 5: Heuristic CSS selectors
         self._extract_from_selectors(soup, url, product)
 
-        # Strategy 5: Pattern-based analysis
+        # Strategy 6: Pattern-based analysis
         self._extract_from_patterns(soup, product)
 
         # ── Post-processing ──
@@ -220,6 +223,46 @@ class ProductExtractor:
             avail = avail_el.get('href') or self._text_or_attr(avail_el)
             if avail:
                 self._merge_if_empty(product, 'availability', avail.split('/')[-1])
+
+    def _extract_from_rdfa_microformats(self, soup: BeautifulSoup, url: str, product: ProductData):
+        """Extract public product hints from RDFa and h-product microformats."""
+        source = "rdfa/microformat"
+        rdfa_name = soup.select_one('[property~="schema:name"], [property~="og:title"], [property~="gr:name"]')
+        rdfa_price = soup.select_one('[property~="schema:price"], [property~="product:price:amount"], [property~="gr:hasCurrencyValue"]')
+        rdfa_currency = soup.select_one('[property~="schema:priceCurrency"], [property~="product:price:currency"], [property~="gr:hasCurrency"]')
+        rdfa_image = soup.select_one('[property~="schema:image"], [property~="og:image"]')
+        h_product = soup.select_one(".h-product, .hproduct")
+
+        if rdfa_name:
+            self._merge_with_source(product, "name", self._text_or_attr(rdfa_name), source)
+        if rdfa_price:
+            price_text = self._text_or_attr(rdfa_price)
+            detected = detect_price(price_text)
+            if detected:
+                product.price = product.price or detected[0]
+                product.currency = product.currency or detected[1]
+            else:
+                self._merge_with_source(product, "price", price_text, source)
+        if rdfa_currency:
+            self._merge_with_source(product, "currency", normalize_currency(self._text_or_attr(rdfa_currency)), source)
+        if rdfa_image and not product.images:
+            image = rdfa_image.get("content") or rdfa_image.get("src") or rdfa_image.get("href")
+            if image:
+                product.images.append(urljoin(url, image))
+                product.field_sources.setdefault("images", source)
+
+        if h_product:
+            self._merge_with_source(product, "name", self._microformat_text(h_product, [".p-name", ".fn"]), "h-product")
+            self._merge_with_source(product, "brand", self._microformat_text(h_product, [".p-brand", ".brand"]), "h-product")
+            self._merge_with_source(product, "price", self._microformat_text(h_product, [".p-price", ".price"]), "h-product")
+            self._merge_with_source(product, "category", self._microformat_text(h_product, [".p-category", ".category"]), "h-product")
+            if not product.images:
+                image_el = h_product.select_one(".u-photo, .photo, img")
+                if image_el:
+                    image = image_el.get("src") or image_el.get("data-src") or image_el.get("content")
+                    if image:
+                        product.images.append(urljoin(url, image))
+                        product.field_sources.setdefault("images", "h-product")
 
     # ══════════════════════════════════════════════════════════════════
     #  Strategy 4: Heuristic CSS Selectors
@@ -773,6 +816,26 @@ class ProductExtractor:
         """Get meta description."""
         meta = soup.find('meta', attrs={'name': 'description'})
         return meta.get('content', '') if meta else ""
+
+    @staticmethod
+    def _microformat_text(root: Tag, selectors: list) -> str:
+        for selector in selectors:
+            el = root.select_one(selector)
+            if el:
+                for attr in ("content", "value", "title", "alt"):
+                    value = el.get(attr)
+                    if value:
+                        return clean_text(str(value))
+                text = clean_text(el.get_text(" "))
+                if text:
+                    return text
+        return ""
+
+    @staticmethod
+    def _merge_with_source(product: ProductData, field: str, value, source: str):
+        if value and not getattr(product, field, None):
+            setattr(product, field, str(value).strip())
+            product.field_sources.setdefault(field, source)
 
     @staticmethod
     def _merge_if_empty(product: ProductData, field: str, value):

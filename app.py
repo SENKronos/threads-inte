@@ -41,9 +41,11 @@ from flask import Flask, render_template, request, jsonify, Response, send_file
 from smart_scraper.config import ScraperConfig
 from smart_scraper.models import ProductData, ScrapeResult
 from smart_scraper.search_engine import ProductSearchEngine
-from smart_scraper.anti_bot import StealthSession
+from smart_scraper.anti_bot import StealthSession, classify_fetch_barrier
 from smart_scraper.extractor import ProductExtractor
 from smart_scraper.exporter import DataExporter
+from smart_scraper.market_intel import attach_deal_scores, build_market_intel
+from smart_scraper.threat_intel import attach_risk_scores, build_risk_intel
 from smart_scraper.intelligence import (
     classify_page,
     analyze_sentiment_score,
@@ -100,13 +102,19 @@ ACCURACY_LAYERS = [
     "regional source ranking",
     "query-token match scoring",
     "structured-data extraction",
+    "RDFa and microformat extraction",
     "listing-card fallback",
     "price normalization",
+    "field-level confidence scoring",
     "cross-source duplicate grouping",
     "robust price outlier detection",
     "source-health scoring",
+    "market benchmark scoring",
+    "counterfeit and seller-risk review",
+    "blocked-source manual review queue",
     "evidence coverage grading",
 ]
+RUNTIME_MODES = {"public", "local_power"}
 VERIFICATION_PROFILES = {
     "strict": {
         "label": "Strict",
@@ -146,6 +154,7 @@ CAPABILITY_CATALOG = [
     {"group": "Acquisition", "name": "Source dedupe", "status": "active"},
     {"group": "Acquisition", "name": "Source relevance scoring", "status": "active"},
     {"group": "Extraction", "name": "Structured product parsing", "status": "active"},
+    {"group": "Extraction", "name": "RDFa and microformat parsing", "status": "active"},
     {"group": "Extraction", "name": "Listing-card extraction", "status": "active"},
     {"group": "Extraction", "name": "Technical spec capture", "status": "active"},
     {"group": "Extraction", "name": "Review and rating capture", "status": "active"},
@@ -156,12 +165,24 @@ CAPABILITY_CATALOG = [
     {"group": "Verification", "name": "Trust score fusion", "status": "active"},
     {"group": "Verification", "name": "Data completeness grading", "status": "active"},
     {"group": "Verification", "name": "Confidence reason trails", "status": "active"},
+    {"group": "Verification", "name": "Field-level confidence matrix", "status": "active"},
     {"group": "Verification", "name": "Cross-source duplicate grouping", "status": "active"},
     {"group": "Verification", "name": "Display dedupe collapse", "status": "active"},
     {"group": "Verification", "name": "Price consensus banding", "status": "active"},
     {"group": "Verification", "name": "Price outlier detection", "status": "active"},
     {"group": "Verification", "name": "Currency consistency checks", "status": "active"},
     {"group": "Verification", "name": "Source health leaderboard", "status": "active"},
+    {"group": "Market Intel", "name": "Price benchmarking and deal scoring", "status": "active"},
+    {"group": "Market Intel", "name": "Seller and source comparison", "status": "active"},
+    {"group": "Market Intel", "name": "Region and currency summary", "status": "active"},
+    {"group": "Risk Intel", "name": "Counterfeit-like price anomaly scoring", "status": "active"},
+    {"group": "Risk Intel", "name": "Suspicious seller and review-fraud signals", "status": "active"},
+    {"group": "Risk Intel", "name": "Grey-market review flags", "status": "active"},
+    {"group": "Manual Review", "name": "Cloudflare/Akamai/DataDome detection", "status": "active"},
+    {"group": "Manual Review", "name": "CAPTCHA and JS-only page diagnostics", "status": "active"},
+    {"group": "Manual Review", "name": "Blocked-source priority queue", "status": "active"},
+    {"group": "Runtime", "name": "Public Hugging Face mode", "status": "active"},
+    {"group": "Runtime", "name": "Optional local power rendering gate", "status": "local"},
     {"group": "OSINT", "name": "Maigret public profile scan", "status": "active"},
     {"group": "OSINT", "name": "Sherlock public profile scan", "status": "active"},
     {"group": "OSINT", "name": "Engine overlap confidence boost", "status": "active"},
@@ -291,6 +312,8 @@ def api_scrape():
         "custom_country": data.get("custom_country", ""),
         "custom_currency": data.get("custom_currency", ""),
         "verification_mode": _normalize_verification_mode(data.get("verification_mode", "balanced")),
+        "runtime_mode": _normalize_runtime_mode(data.get("runtime_mode", "public")),
+        "manual_review": True,
     }
 
     if not urls:
@@ -353,6 +376,10 @@ def api_export(job_id):
     try:
         config = ScraperConfig(output_dir="scraped_data")
         config.ensure_output_dir()
+        full_export = _export_full_result(result_data, fmt, config.output_dir)
+        if full_export:
+            return jsonify({"file": full_export, "format": fmt, "full_intel": True})
+
         exporter = DataExporter(config.output_dir)
 
         # Rebuild ScrapeResult from stored data
@@ -425,6 +452,86 @@ def api_clear():
         osint_progress_queues.pop(job_id, None)
 
     return jsonify({"ok": True, "cleared": cleared})
+
+
+def _export_full_result(result_data: dict, fmt: str, output_dir: str) -> str:
+    """Export the full result payload including market/risk/manual-review intelligence."""
+    fmt = (fmt or "json").lower().strip()
+    if fmt == "report":
+        return ""
+    safe_name = re.sub(r"[^a-zA-Z0-9_-]+", "-", result_data.get("product_name", "threads-inte")).strip("-")[:60] or "threads-inte"
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    base = os.path.join(output_dir, f"{safe_name}-{timestamp}")
+
+    if fmt == "json":
+        path = f"{base}.json"
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(result_data, f, indent=2, ensure_ascii=False, default=str)
+        return path
+
+    products = result_data.get("products", [])
+    rows = [_flatten_export_row(product) for product in products]
+    if fmt == "csv":
+        path = f"{base}.csv"
+        keys = _export_columns(rows)
+        with open(path, "w", encoding="utf-8-sig", newline="") as f:
+            writer = csv.DictWriter(f, fieldnames=keys, extrasaction="ignore")
+            writer.writeheader()
+            writer.writerows(rows)
+        return path
+
+    if fmt in ("xlsx", "excel"):
+        try:
+            import pandas as pd
+        except Exception:
+            return ""
+        path = f"{base}.xlsx"
+        with pd.ExcelWriter(path, engine="openpyxl") as writer:
+            pd.DataFrame(rows).to_excel(writer, sheet_name="Products", index=False)
+            pd.DataFrame(result_data.get("manual_review_queue", [])).to_excel(writer, sheet_name="Manual Review", index=False)
+            pd.DataFrame(result_data.get("market_intel", {}).get("source_comparison", [])).to_excel(writer, sheet_name="Sources", index=False)
+            pd.DataFrame(result_data.get("risk_intel", {}).get("highest_risk", [])).to_excel(writer, sheet_name="Risk", index=False)
+        return path
+
+    return ""
+
+
+def _flatten_export_row(product: dict) -> dict:
+    custom = product.get("custom_fields", {})
+    return {
+        "name": product.get("name", ""),
+        "brand": product.get("brand", ""),
+        "price": product.get("price", ""),
+        "price_value": product.get("price_value"),
+        "currency": product.get("currency", ""),
+        "domain": product.get("source_domain", ""),
+        "url": product.get("url", ""),
+        "trust_score": custom.get("trust_score"),
+        "match_score": product.get("match_score"),
+        "data_grade": custom.get("data_grade"),
+        "verification_status": custom.get("verification_status"),
+        "deal_score": custom.get("deal_score"),
+        "price_position": custom.get("price_position"),
+        "risk_score": custom.get("risk_score"),
+        "risk_level": custom.get("risk_level"),
+        "risk_reasons": " | ".join(custom.get("risk_reasons", [])),
+        "field_confidence": json.dumps(custom.get("field_confidence", {}), ensure_ascii=False),
+        "evidence_trail": json.dumps(custom.get("evidence_trail", []), ensure_ascii=False),
+        "warnings": " | ".join(product.get("accuracy_warnings", [])),
+    }
+
+
+def _export_columns(rows: list) -> list:
+    preferred = [
+        "name", "brand", "price", "price_value", "currency", "domain", "url",
+        "trust_score", "match_score", "data_grade", "verification_status",
+        "deal_score", "price_position", "risk_score", "risk_level",
+        "risk_reasons", "field_confidence", "evidence_trail", "warnings",
+    ]
+    keys = set()
+    for row in rows:
+        keys.update(row.keys())
+    return [key for key in preferred if key in keys] + sorted(keys - set(preferred))
 
 
 @app.route("/api/osint/start", methods=["POST"])
@@ -1683,6 +1790,11 @@ def _normalize_verification_mode(mode: str) -> str:
     return mode if mode in VERIFICATION_PROFILES else "balanced"
 
 
+def _normalize_runtime_mode(mode: str) -> str:
+    mode = str(mode or "public").strip().lower()
+    return mode if mode in RUNTIME_MODES else "public"
+
+
 def _verification_profile(mode: str) -> dict:
     return VERIFICATION_PROFILES[_normalize_verification_mode(mode)]
 
@@ -1777,6 +1889,47 @@ def _annotate_product_quality(product: ProductData, query: str, verification_mod
     product.custom_fields["confidence_reasons"] = reasons[:8]
     product.custom_fields["accuracy_methods"] = ACCURACY_LAYERS[:]
     product.custom_fields["needs_review"] = grade in ("C", "D") or bool(product.accuracy_warnings)
+    product.custom_fields["field_confidence"] = _field_confidence(product)
+    product.custom_fields["evidence_trail"] = _evidence_trail(product, reasons)
+
+
+def _field_confidence(product: ProductData) -> dict:
+    """Score confidence per extracted field so the UI can show evidence quality."""
+    structured = bool(product.raw_json_ld)
+    selector_bonus = 0.10 if product.field_sources else 0.0
+
+    def score(present, base, extra=0.0):
+        if not present:
+            return 0.0
+        return round(max(0.0, min(1.0, base + extra + (0.10 if structured else 0.0) + selector_bonus)), 3)
+
+    return {
+        "name": score(product.name, 0.55, product.match_score * 0.25),
+        "price": score(product.price or product.price_value, 0.52, 0.12 if product.price_value else 0.0),
+        "currency": score(product.currency, 0.58),
+        "image": score(product.thumbnail or product.images, 0.45, 0.10 if len(product.images or []) > 1 else 0.0),
+        "seller": score(product.seller_name or product.seller_rating, 0.42, 0.12 if product.seller_rating else 0.0),
+        "specs": score(product.specifications, 0.48, min(0.20, len(product.specifications or {}) * 0.02)),
+        "reviews": score(product.reviews or product.average_rating or product.review_count, 0.44, 0.12 if product.review_count else 0.0),
+        "availability": score(product.availability, 0.44),
+    }
+
+
+def _evidence_trail(product: ProductData, reasons: list) -> list:
+    trail = []
+    if product.raw_json_ld:
+        trail.append({"type": "structured_data", "label": "JSON-LD/Product schema", "confidence": 0.90})
+    if product.field_sources:
+        trail.append({"type": "field_map", "label": "Field-source map available", "confidence": 0.78})
+    if product.price_value:
+        trail.append({"type": "price", "label": f"Normalized price {product.price_value}", "confidence": 0.74})
+    if product.match_score:
+        trail.append({"type": "match", "label": f"Model-token match {round(product.match_score * 100)}%", "confidence": product.match_score})
+    for reason in reasons[:5]:
+        trail.append({"type": "reason", "label": reason, "confidence": product.custom_fields.get("trust_score", 0)})
+    for warning in (product.accuracy_warnings or [])[:4]:
+        trail.append({"type": "warning", "label": warning, "confidence": 0.25})
+    return trail[:12]
 
 
 def _product_rejection_reasons(product: ProductData, query: str, verification_mode: str = "balanced") -> list:
@@ -1886,6 +2039,7 @@ def _build_market_summary(products: list) -> dict:
     image_count = sum(1 for p in products if p.get("thumbnail") or p.get("images"))
     evidence_total = sum(int(p.get("custom_fields", {}).get("evidence_count", 0) or 0) for p in products)
     price_consensus = _build_price_consensus(prices)
+    field_confidence = _aggregate_field_confidence(products)
 
     summary = {
         "price_min": min(prices) if prices else None,
@@ -1904,6 +2058,7 @@ def _build_market_summary(products: list) -> dict:
         "availability_counts": dict(availability_counts.most_common(8)),
         "image_count": image_count,
         "evidence_total": evidence_total,
+        "field_confidence": field_confidence,
         "accuracy_layers": ACCURACY_LAYERS,
         "generated_at": datetime.now().isoformat(),
     }
@@ -1931,6 +2086,18 @@ def _build_price_consensus(prices: list) -> dict:
         "median": round(median, 2),
         "spread": round(spread, 3),
         "sample_size": len(sorted_prices),
+    }
+
+
+def _aggregate_field_confidence(products: list) -> dict:
+    buckets = defaultdict(list)
+    for product in products:
+        for field, value in product.get("custom_fields", {}).get("field_confidence", {}).items():
+            buckets[field].append(float(value or 0))
+    return {
+        field: round(sum(values) / len(values), 3)
+        for field, values in sorted(buckets.items())
+        if values
     }
 
 
@@ -2111,27 +2278,117 @@ def _product_reference(product: dict) -> dict:
 def _build_product_report_html(result_data: dict) -> str:
     summary = result_data.get("market_summary", {})
     products = result_data.get("products", [])
+    market_intel = result_data.get("market_intel", {})
+    risk_intel = result_data.get("risk_intel", {})
+    manual_queue = result_data.get("manual_review_queue", [])
+    market_summary = market_intel.get("summary", {})
+    risk_summary = risk_intel.get("summary", {})
+
+    def esc(value):
+        return html.escape("" if value is None else str(value))
+
+    def pct(value):
+        try:
+            return f"{round(float(value or 0) * 100)}%"
+        except Exception:
+            return "0%"
+
+    def count_chips(values):
+        if isinstance(values, dict):
+            items = values.items()
+        else:
+            items = values or []
+        chips = []
+        for item in list(items)[:8]:
+            if isinstance(item, tuple):
+                key, value = item
+                label = f"{key}: {value}"
+            else:
+                label = item
+            chips.append(f"<span>{esc(label)}</span>")
+        return "".join(chips) or "<span>None</span>"
+
     product_rows = []
     for product in products[:200]:
         custom = product.get("custom_fields", {})
         reasons = ", ".join(custom.get("confidence_reasons", [])[:6])
         warnings = ", ".join(product.get("accuracy_warnings", [])[:6])
+        risk_reasons = ", ".join(custom.get("risk_reasons", [])[:5])
         product_rows.append(
             "<tr>"
-            f"<td>{html.escape(product.get('source_domain') or _safe_domain(product.get('url', '')))}</td>"
-            f"<td>{html.escape(product.get('name') or 'Unnamed product')}</td>"
-            f"<td>{html.escape(str(product.get('brand') or ''))}</td>"
-            f"<td>{html.escape(str(product.get('price') or product.get('price_value') or ''))} {html.escape(str(product.get('currency') or ''))}</td>"
-            f"<td>{round(float(custom.get('trust_score', 0) or 0) * 100)}%</td>"
-            f"<td>{html.escape(str(custom.get('data_grade', 'D')))}</td>"
-            f"<td>{html.escape(reasons)}</td>"
-            f"<td>{html.escape(warnings)}</td>"
+            f"<td>{esc(product.get('source_domain') or _safe_domain(product.get('url', '')))}</td>"
+            f"<td>{esc(product.get('name') or 'Unnamed product')}</td>"
+            f"<td>{esc(product.get('brand') or '')}</td>"
+            f"<td>{esc(product.get('price') or product.get('price_value') or '')} {esc(product.get('currency') or '')}</td>"
+            f"<td>{pct(custom.get('trust_score', 0))}</td>"
+            f"<td>{esc(custom.get('data_grade', 'D'))}</td>"
+            f"<td>{esc(custom.get('price_position', ''))}</td>"
+            f"<td>{pct(custom.get('deal_score', 0))}</td>"
+            f"<td>{esc(custom.get('risk_level', 'unknown'))} / {pct(custom.get('risk_score', 0))}</td>"
+            f"<td>{esc(reasons)}</td>"
+            f"<td>{esc(warnings or risk_reasons)}</td>"
             "</tr>"
         )
 
     consensus = summary.get("price_consensus", {})
-    generated = html.escape(summary.get("generated_at") or datetime.now().isoformat())
-    title = html.escape(result_data.get("product_name") or "Threads Inte Product Report")
+    generated = esc(summary.get("generated_at") or datetime.now().isoformat())
+    title = esc(result_data.get("product_name") or "Threads Inte Product Report")
+    best_deal = market_intel.get("best_deal") or {}
+    strongest = market_intel.get("strongest_evidence") or {}
+
+    source_rows = []
+    for row in market_intel.get("source_comparison", [])[:20]:
+        source_rows.append(
+            "<tr>"
+            f"<td>{esc(row.get('domain'))}</td>"
+            f"<td>{esc(row.get('products', 0))}</td>"
+            f"<td>{esc(row.get('priced', 0))}</td>"
+            f"<td>{esc(row.get('min_price'))}</td>"
+            f"<td>{esc(row.get('max_price'))}</td>"
+            f"<td>{pct(row.get('avg_trust', 0))}</td>"
+            "</tr>"
+        )
+
+    risk_rows = []
+    for row in risk_intel.get("highest_risk", [])[:20]:
+        risk_rows.append(
+            "<tr>"
+            f"<td>{esc(row.get('domain'))}</td>"
+            f"<td>{esc(row.get('name') or 'Unnamed product')}</td>"
+            f"<td>{esc(row.get('price'))}</td>"
+            f"<td>{esc(row.get('risk_level'))}</td>"
+            f"<td>{pct(row.get('risk_score', 0))}</td>"
+            f"<td>{esc(', '.join(row.get('risk_reasons', [])[:5]))}</td>"
+            "</tr>"
+        )
+
+    manual_rows = []
+    for row in manual_queue[:40]:
+        manual_rows.append(
+            "<tr>"
+            f"<td>{esc(row.get('domain'))}</td>"
+            f"<td>{esc(row.get('status_code') or '')}</td>"
+            f"<td>{esc(row.get('protection') or 'manual')}</td>"
+            f"<td>{esc(row.get('reason'))}</td>"
+            f"<td>{esc(row.get('recommended_action'))}</td>"
+            f"<td>{esc(row.get('priority'))}</td>"
+            "</tr>"
+        )
+
+    field_rows = []
+    for field, value in (summary.get("field_confidence") or {}).items():
+        field_rows.append(
+            f"<div class=\"meter-row\"><span>{esc(field)}</span><div><i style=\"width:{round(float(value or 0) * 100)}%\"></i></div><strong>{pct(value)}</strong></div>"
+        )
+
+    price_bands = market_intel.get("price_bands") or {}
+    price_band_cards = []
+    for name in ("low", "mid", "high"):
+        band = price_bands.get(name) or {}
+        price_band_cards.append(
+            f"<div class=\"card\"><div class=\"value\">{esc(name.title())}</div><div class=\"muted\">{esc(band.get('min'))} - {esc(band.get('max'))} ({esc(band.get('count', 0))})</div></div>"
+        )
+
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -2142,32 +2399,72 @@ def _build_product_report_html(result_data: dict) -> str:
 body {{ margin: 0; background: #0b0c10; color: #eef2f7; font-family: Inter, Arial, sans-serif; }}
 main {{ max-width: 1180px; margin: 0 auto; padding: 28px; }}
 h1 {{ margin: 0 0 6px; font-size: 28px; }}
-.muted {{ color: #9aa3b2; }}
+.muted {{ color: #9aa3b2; line-height: 1.5; }}
 .grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin: 22px 0; }}
 .card {{ border: 1px solid #303541; border-radius: 8px; background: #12141a; padding: 14px; }}
 .value {{ font-size: 22px; font-weight: 800; }}
-table {{ width: 100%; border-collapse: collapse; background: #12141a; border: 1px solid #303541; }}
+h2 {{ margin: 28px 0 12px; font-size: 18px; }}
+table {{ width: 100%; border-collapse: collapse; background: #12141a; border: 1px solid #303541; margin-bottom: 18px; }}
 th, td {{ padding: 10px; border-bottom: 1px solid #242934; text-align: left; vertical-align: top; }}
 th {{ color: #9aa3b2; font-size: 12px; text-transform: uppercase; }}
 td {{ font-size: 13px; line-height: 1.45; }}
+.chips {{ display: flex; flex-wrap: wrap; gap: 8px; }}
+.chips span {{ border: 1px solid #303541; border-radius: 999px; padding: 5px 8px; color: #dbeafe; background: #0f172a; font-size: 12px; }}
+.meter-list {{ display: grid; gap: 8px; }}
+.meter-row {{ display: grid; grid-template-columns: 110px minmax(0, 1fr) 44px; gap: 8px; align-items: center; font-size: 13px; }}
+.meter-row div {{ height: 8px; border-radius: 99px; background: #030712; overflow: hidden; }}
+.meter-row i {{ display: block; height: 100%; background: linear-gradient(90deg, #2dd4bf, #f59e0b); }}
+a {{ color: #93c5fd; }}
 </style>
 </head>
 <body>
 <main>
 <p class="muted">Threads Inte analyst report</p>
 <h1>{title}</h1>
-<p class="muted">Generated {generated}. Public-source product intelligence with confidence scoring, dedupe, and consensus checks.</p>
+<p class="muted">Generated {generated}. Public-source product intelligence with field confidence, source health, market benchmarking, risk signals, and manual-review diagnostics. Blocked or human-verification pages are recorded for review, not bypassed.</p>
 <section class="grid">
 <div class="card"><div class="value">{len(products)}</div><div class="muted">Displayed products</div></div>
 <div class="card"><div class="value">{summary.get('raw_product_count', len(products))}</div><div class="muted">Raw extractions</div></div>
 <div class="card"><div class="value">{summary.get('collapsed_duplicates', 0)}</div><div class="muted">Collapsed duplicates</div></div>
-<div class="card"><div class="value">{round(float(summary.get('avg_trust', 0) or 0) * 100)}%</div><div class="muted">Average trust</div></div>
-<div class="card"><div class="value">{html.escape(str(consensus.get('status', 'n/a')))}</div><div class="muted">Price consensus</div></div>
-<div class="card"><div class="value">{summary.get('warning_count', 0)}</div><div class="muted">Warnings</div></div>
+<div class="card"><div class="value">{pct(summary.get('avg_trust', 0))}</div><div class="muted">Average trust</div></div>
+<div class="card"><div class="value">{esc(consensus.get('status', 'n/a'))}</div><div class="muted">Price consensus</div></div>
+<div class="card"><div class="value">{len(manual_queue)}</div><div class="muted">Manual review items</div></div>
+<div class="card"><div class="value">{esc(market_summary.get('median_price') or 'n/a')}</div><div class="muted">Market median</div></div>
+<div class="card"><div class="value">{esc(risk_summary.get('high_risk_count', 0))}</div><div class="muted">High-risk products</div></div>
 </section>
+<section class="grid">
+<div class="card"><div class="value">Best Deal</div><div class="muted">{esc(best_deal.get('name') or 'No priced deal yet')}<br>{esc(best_deal.get('price') or best_deal.get('price_value') or '')} {esc(best_deal.get('currency') or '')}</div></div>
+<div class="card"><div class="value">Strongest Evidence</div><div class="muted">{esc(strongest.get('name') or 'No strong source yet')}<br>{pct(strongest.get('trust_score', 0))} trust</div></div>
+<div class="card"><div class="value">Currencies</div><div class="chips">{count_chips(market_summary.get('currency_counts', {}))}</div></div>
+</section>
+<h2>Field Confidence</h2>
+<div class="card meter-list">{''.join(field_rows) or '<p class="muted">No field confidence available.</p>'}</div>
+<h2>Price Bands</h2>
+<section class="grid">{''.join(price_band_cards)}</section>
+<h2>Recommendations</h2>
+<section class="grid">
+<div class="card"><div class="chips">{count_chips(market_intel.get('recommendations', []))}</div></div>
+<div class="card"><div class="chips">{count_chips(risk_intel.get('recommendations', []))}</div></div>
+</section>
+<h2>Source Comparison</h2>
 <table>
-<thead><tr><th>Source</th><th>Product</th><th>Brand</th><th>Price</th><th>Trust</th><th>Grade</th><th>Evidence</th><th>Warnings</th></tr></thead>
-<tbody>{''.join(product_rows) or '<tr><td colspan="8">No products extracted.</td></tr>'}</tbody>
+<thead><tr><th>Domain</th><th>Products</th><th>Priced</th><th>Min</th><th>Max</th><th>Avg Trust</th></tr></thead>
+<tbody>{''.join(source_rows) or '<tr><td colspan="6">No source comparison available.</td></tr>'}</tbody>
+</table>
+<h2>Risk Review</h2>
+<table>
+<thead><tr><th>Source</th><th>Product</th><th>Price</th><th>Level</th><th>Score</th><th>Reasons</th></tr></thead>
+<tbody>{''.join(risk_rows) or '<tr><td colspan="6">No high-risk products detected.</td></tr>'}</tbody>
+</table>
+<h2>Manual Review Queue</h2>
+<table>
+<thead><tr><th>Source</th><th>HTTP</th><th>Protection</th><th>Reason</th><th>Action</th><th>Priority</th></tr></thead>
+<tbody>{''.join(manual_rows) or '<tr><td colspan="6">No blocked or unverified sources queued.</td></tr>'}</tbody>
+</table>
+<h2>Products</h2>
+<table>
+<thead><tr><th>Source</th><th>Product</th><th>Brand</th><th>Price</th><th>Trust</th><th>Grade</th><th>Price Pos.</th><th>Deal</th><th>Risk</th><th>Evidence</th><th>Warnings/Risk Reasons</th></tr></thead>
+<tbody>{''.join(product_rows) or '<tr><td colspan="11">No products extracted.</td></tr>'}</tbody>
 </table>
 </main>
 </body>
@@ -2327,6 +2624,101 @@ def _extract_listing_products(
     return products[:limit]
 
 
+def _manual_review_item(url: str, domain: str, reason: str, diagnostics: dict = None, source=None, product: dict = None) -> dict:
+    diagnostics = diagnostics or {}
+    source = source if isinstance(source, dict) else {}
+    return {
+        "url": url,
+        "domain": domain or _safe_domain(url),
+        "reason": reason or "Manual review required",
+        "protection": diagnostics.get("protection", ""),
+        "status_code": diagnostics.get("status_code"),
+        "retry_result": diagnostics.get("retry_result", ""),
+        "recommended_action": diagnostics.get("recommended_action") or "Open manually, verify evidence, or replace this source.",
+        "source_title": source.get("title", ""),
+        "source_type": source.get("source_type", ""),
+        "source_tier": source.get("source_tier", ""),
+        "candidate_product": product,
+    }
+
+
+def _manual_review_result(url: str, domain: str, duration: float, reason: str, diagnostics: dict = None, source=None) -> dict:
+    diagnostics = diagnostics or {}
+    return {
+        "status": "manual_review",
+        "url": url,
+        "domain": domain or _safe_domain(url),
+        "error": reason or "Manual review required",
+        "duration": duration,
+        "http_status": diagnostics.get("status_code"),
+        "manual_review": _manual_review_item(url, domain, reason, diagnostics, source),
+    }
+
+
+def _build_manual_review_queue(failures: list) -> list:
+    queue = []
+    seen = set()
+    for item in failures:
+        review = item.get("manual_review")
+        if not review and item.get("status") in ("manual_review", "failed", "error"):
+            review = _manual_review_item(
+                url=item.get("url", ""),
+                domain=item.get("domain", ""),
+                reason=item.get("error", "") or item.get("status", "Manual review required"),
+                diagnostics={
+                    "status_code": item.get("http_status"),
+                    "protection": item.get("protection", ""),
+                    "retry_result": item.get("status", ""),
+                },
+            )
+        if not review:
+            continue
+        key = _canonical_url_key(review.get("url", ""))
+        if key in seen:
+            continue
+        seen.add(key)
+        review["priority"] = _manual_review_priority(review)
+        queue.append(review)
+    queue.sort(key=lambda row: row.get("priority", 0), reverse=True)
+    return queue[:40]
+
+
+def _manual_review_priority(row: dict) -> int:
+    score = 20
+    if row.get("protection") in ("cloudflare", "akamai", "datadome", "captcha"):
+        score += 40
+    if row.get("protection") == "verification":
+        score += 30
+    if row.get("source_type") == "marketplace_search":
+        score += 10
+    if row.get("candidate_product"):
+        score += 20
+    return score
+
+
+def _fetch_with_playwright_public_page(url: str):
+    """Optional local-only rendering for public JS pages; never used on HF unless explicitly enabled."""
+    try:
+        from playwright.sync_api import sync_playwright
+    except Exception as e:
+        logger.warning(f"Playwright unavailable for local power mode: {e}")
+        return None
+
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            page = browser.new_page()
+            response = page.goto(url, wait_until="domcontentloaded", timeout=20000)
+            page.wait_for_timeout(1200)
+            html_text = page.content()
+            status = response.status if response else 200
+            browser.close()
+            return html_text, status
+    except Exception as e:
+        logger.warning(f"Local power render failed for {url}: {e}")
+        return None
+
+
 def _scrape_one_url(
     url_info,
     product_name: str,
@@ -2334,6 +2726,7 @@ def _scrape_one_url(
     q: Queue,
     total: int,
     verification_mode: str = "balanced",
+    runtime_mode: str = "public",
 ) -> dict:
     """Fetch and extract one source. Designed to run inside a worker thread."""
     url = url_info if isinstance(url_info, str) else url_info.get("url", "")
@@ -2355,6 +2748,33 @@ def _scrape_one_url(
     try:
         result = stealth.fetch(url, max_retries=2, timeout=18)
         if not result:
+            diagnostics = dict(getattr(stealth, "last_fetch_report", {}) or {})
+            if (
+                runtime_mode == "local_power"
+                and diagnostics.get("protection") == "js_required"
+                and os.environ.get("THREADS_INTE_LOCAL_POWER") == "1"
+            ):
+                rendered = _fetch_with_playwright_public_page(url)
+                if rendered:
+                    result = rendered
+                else:
+                    diagnostics["retry_result"] = "local_power_failed"
+            if not result:
+                return _manual_review_result(
+                    url=url,
+                    domain=domain,
+                    duration=round(time.time() - started, 2),
+                    reason=diagnostics.get("block_reason") or "Could not fetch page",
+                    diagnostics=diagnostics,
+                    source=url_info,
+                )
+
+        if isinstance(result, dict):
+            return result
+
+        if result:
+            html, status_code = result
+        else:
             return {
                 "status": "failed",
                 "url": url,
@@ -2362,8 +2782,20 @@ def _scrape_one_url(
                 "error": "Could not fetch page (blocked or timeout)",
                 "duration": round(time.time() - started, 2),
             }
-
-        html, status_code = result
+        barrier = classify_fetch_barrier(html, status_code, url)
+        if barrier.get("blocked"):
+            return _manual_review_result(
+                url=url,
+                domain=domain,
+                duration=round(time.time() - started, 2),
+                reason=barrier.get("block_reason") or "Source requires manual review",
+                diagnostics={
+                    **dict(getattr(stealth, "last_fetch_report", {}) or {}),
+                    **barrier,
+                    "status_code": status_code,
+                },
+                source=url_info,
+            )
 
         q.put({
             "type": "progress",
@@ -2392,13 +2824,20 @@ def _scrape_one_url(
                     "duration": round(time.time() - started, 2),
                 }
             return {
-                "status": "no_product",
+                "status": "manual_review",
                 "url": url,
                 "domain": domain,
                 "http_status": status_code,
                 "duration": round(time.time() - started, 2),
                 "content_length": len(html or ""),
                 "error": "listing page had no verified product cards",
+                "manual_review": _manual_review_item(
+                    url=url,
+                    domain=domain,
+                    reason="Listing/search page had no verified product cards.",
+                    diagnostics={"status_code": status_code, "protection": "", "retry_result": "extracted_listing_empty"},
+                    source=url_info,
+                ),
             }
 
         product = extractor.extract(html, url)
@@ -2423,14 +2862,23 @@ def _scrape_one_url(
 
         _annotate_product_quality(product, product_name, verification_mode)
         if not _is_verified_product_candidate(product, product_name, verification_mode):
+            reason = "; ".join(product.custom_fields.get("rejection_reasons", [])) or "verification rejected"
             return {
-                "status": "no_product",
+                "status": "manual_review",
                 "url": url,
                 "domain": domain,
                 "http_status": status_code,
                 "duration": round(time.time() - started, 2),
                 "content_length": len(html or ""),
-                "error": "; ".join(product.custom_fields.get("rejection_reasons", [])) or "verification rejected",
+                "error": reason,
+                "manual_review": _manual_review_item(
+                    url=url,
+                    domain=domain,
+                    reason=reason,
+                    diagnostics={"status_code": status_code, "protection": "verification", "retry_result": "rejected"},
+                    source=url_info,
+                    product=product.to_dict(),
+                ),
             }
         product.custom_fields["http_status"] = status_code
         product.custom_fields["fetch_seconds"] = round(time.time() - started, 2)
@@ -2468,6 +2916,7 @@ def _run_scrape_job(job_id: str, urls: list, product_name: str, region_meta: dic
     region_meta = region_meta or {}
     verification_mode = _normalize_verification_mode(region_meta.get("verification_mode", "balanced"))
     verification_profile = _verification_profile(verification_mode)
+    runtime_mode = _normalize_runtime_mode(region_meta.get("runtime_mode", "public"))
     region = get_region(
         region_meta.get("region", "GLOBAL"),
         region_meta.get("custom_country", ""),
@@ -2483,12 +2932,13 @@ def _run_scrape_job(job_id: str, urls: list, product_name: str, region_meta: dic
         "workers": worker_count,
         "region": region,
         "verification_mode": verification_mode,
+        "runtime_mode": runtime_mode,
     })
 
     completed = 0
     with ThreadPoolExecutor(max_workers=worker_count) as executor:
         futures = [
-            executor.submit(_scrape_one_url, url_info, product_name, config, q, total, verification_mode)
+            executor.submit(_scrape_one_url, url_info, product_name, config, q, total, verification_mode, runtime_mode)
             for url_info in urls
         ]
 
@@ -2548,7 +2998,9 @@ def _run_scrape_job(job_id: str, urls: list, product_name: str, region_meta: dic
                 failures.append(item)
 
     raw_product_count = len(all_products)
+    all_products = attach_deal_scores(attach_risk_scores(all_products))
     all_products, display_dedupe = _dedupe_products_for_display(all_products)
+    all_products = attach_deal_scores(attach_risk_scores(all_products))
     all_products.sort(
         key=lambda p: (
             p.get("custom_fields", {}).get("trust_score", 0),
@@ -2559,7 +3011,13 @@ def _run_scrape_job(job_id: str, urls: list, product_name: str, region_meta: dic
     )
     advanced_summary = _annotate_market_signals(all_products)
     market_summary = _build_market_summary(all_products)
+    market_intel = build_market_intel(all_products, region)
+    risk_intel = build_risk_intel(all_products)
+    manual_review_queue = _build_manual_review_queue(failures)
     market_summary.update(advanced_summary)
+    market_summary["manual_review_count"] = len(manual_review_queue)
+    market_summary["market_intel_summary"] = market_intel.get("summary", {})
+    market_summary["risk_intel_summary"] = risk_intel.get("summary", {})
     market_summary["worker_count"] = worker_count
     market_summary["failure_count"] = len(failures)
     market_summary["failure_reasons"] = dict(Counter(item.get("status", "error") for item in failures))
@@ -2571,6 +3029,7 @@ def _run_scrape_job(job_id: str, urls: list, product_name: str, region_meta: dic
     market_summary["region"] = region
     market_summary["verification_mode"] = verification_mode
     market_summary["verification_label"] = verification_profile["label"]
+    market_summary["runtime_mode"] = runtime_mode
     market_summary["raw_product_count"] = raw_product_count
     market_summary["collapsed_duplicates"] = display_dedupe.get("collapsed", 0)
     market_summary["display_dedupe_groups"] = display_dedupe.get("groups", [])
@@ -2583,8 +3042,12 @@ def _run_scrape_job(job_id: str, urls: list, product_name: str, region_meta: dic
         "total_found": len(all_products),
         "total_scraped": total,
         "market_summary": market_summary,
+        "market_intel": market_intel,
+        "risk_intel": risk_intel,
+        "manual_review_queue": manual_review_queue,
         "region": region,
         "verification_mode": verification_mode,
+        "runtime_mode": runtime_mode,
         "failures": failures,
         "timestamp": datetime.now().isoformat(),
     }
