@@ -94,6 +94,11 @@ RATE_LIMITS = {
     "progress": (180, 60),
     "default": (120, 60),
 }
+HOSTED_SPACE_ID = os.environ.get("SPACE_ID") or os.environ.get("HF_SPACE_ID")
+HOSTED_PUBLIC_MODE = bool(HOSTED_SPACE_ID)
+ALLOW_EXTERNAL_FETCH = (not HOSTED_PUBLIC_MODE) or os.environ.get(
+    "THREADS_INTE_ALLOW_EXTERNAL_FETCH", ""
+).strip().lower() in {"1", "true", "yes", "on"}
 TRACKING_PARAMS = {
     "fbclid", "gclid", "dclid", "msclkid", "yclid", "mc_cid", "mc_eid",
     "igshid", "ref", "ref_src", "spm", "scm", "campaign", "campaignid",
@@ -245,6 +250,11 @@ def api_capabilities():
         "groups": dict(groups),
         "capabilities": CAPABILITY_CATALOG,
         "accuracy_layers": ACCURACY_LAYERS,
+        "runtime": {
+            "hosted_public_mode": HOSTED_PUBLIC_MODE,
+            "external_fetch_enabled": ALLOW_EXTERNAL_FETCH,
+            "space_id": HOSTED_SPACE_ID or "",
+        },
         "policy": "Public-source intelligence only. No CAPTCHA bypass, proxy evasion, exploit automation, credential access, or private-data extraction.",
     })
 
@@ -277,12 +287,17 @@ def api_search():
         smart_pool_limit = 360 if (region_code or "GLOBAL").upper() == "GLOBAL" else max(90, max_results * 5)
         search_variant_limit = 3 if (region_code or "GLOBAL").upper() == "GLOBAL" else 5
 
-        engine = ProductSearchEngine()
         discovered = []
         query_variants = build_regional_queries(product_name, region_code, custom_country, custom_currency)
-        for query_variant in query_variants[:search_variant_limit]:
-            discovered.extend(engine.search(query_variant, max_results=max(6, max_results // 3)))
-        engine.close()
+        if ALLOW_EXTERNAL_FETCH:
+            engine = ProductSearchEngine()
+            try:
+                for query_variant in query_variants[:search_variant_limit]:
+                    discovered.extend(engine.search(query_variant, max_results=max(6, max_results // 3)))
+            finally:
+                engine.close()
+        else:
+            logger.info("Hosted public mode: using catalog and discovery URLs without outbound search fetches.")
         targeted = build_marketplace_sources(
             product_name,
             limit=smart_pool_limit,
@@ -309,6 +324,7 @@ def api_search():
             "catalog": catalog_stats(),
             "source_pool_count": len(source_pool),
             "selection_policy": "strict_country" if (region_code or "GLOBAL").upper() != "GLOBAL" else "worldwide_catalog",
+            "external_fetch_enabled": ALLOW_EXTERNAL_FETCH,
         }
         _cache_set(search_cache, cache_key, payload)
         return jsonify(payload)
@@ -334,6 +350,22 @@ def api_scrape():
 
     if not urls:
         return jsonify({"error": "No valid public HTTP/HTTPS URLs provided"}), 400
+
+    if not ALLOW_EXTERNAL_FETCH:
+        return jsonify({
+            "error": "This public Hugging Face demo runs hosted-safe source triage only. Live third-party scraping is available in local power mode.",
+            "runtime_mode": "public_hosted_safe",
+            "manual_review_queue": [
+                {
+                    "url": source.get("url"),
+                    "domain": source.get("domain"),
+                    "status": "manual_review",
+                    "protection_type": "hosted_external_fetch_disabled",
+                    "recommended_action": "Open the public source manually or run Threads Inte locally with THREADS_INTE_ALLOW_EXTERNAL_FETCH=1.",
+                }
+                for source in urls
+            ],
+        }), 403
 
     job_id = f"job_{int(time.time() * 1000)}"
     progress_queues[job_id] = Queue()
@@ -560,6 +592,21 @@ def api_osint_start():
 
     if not data.get("authorized", False):
         return jsonify({"error": "Confirm that this is authorized public OSINT research."}), 400
+
+    if not ALLOW_EXTERNAL_FETCH:
+        return jsonify({
+            "error": "Hosted public mode does not run live OSINT probes. Run Threads Inte locally for authorized public-profile scans.",
+            "runtime_mode": "public_hosted_safe",
+            "manual_review_queue": [
+                {
+                    "username": username,
+                    "status": "manual_review",
+                    "protection_type": "hosted_external_fetch_disabled",
+                    "recommended_action": "Run local power mode for authorized Maigret/Sherlock checks.",
+                }
+                for username in usernames
+            ],
+        }), 403
 
     profile = _normalize_osint_profile(data.get("profile", "balanced"))
     tags = _sanitize_osint_tags(data.get("tags", ""))
