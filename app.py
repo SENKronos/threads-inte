@@ -356,20 +356,20 @@ def api_scrape():
         return jsonify({"error": "No valid public HTTP/HTTPS URLs provided"}), 400
 
     if not ALLOW_EXTERNAL_FETCH:
+        job_id = f"job_{int(time.time() * 1000)}"
+        progress_queues[job_id] = Queue()
+        thread = threading.Thread(
+            target=_run_public_demo_triage_job,
+            args=(job_id, urls, product_name, region_meta),
+            daemon=True,
+        )
+        thread.start()
         return jsonify({
-            "error": "This public demo runs hosted-safe source triage only. Live third-party scraping is available in local power mode.",
-            "runtime_mode": "public_hosted_safe",
-            "manual_review_queue": [
-                {
-                    "url": source.get("url"),
-                    "domain": source.get("domain"),
-                    "status": "manual_review",
-                    "protection_type": "hosted_external_fetch_disabled",
-                    "recommended_action": "Open the public source manually or run Threads Inte locally with THREADS_INTE_ALLOW_EXTERNAL_FETCH=1.",
-                }
-                for source in urls
-            ],
-        }), 403
+            "job_id": job_id,
+            "total_urls": len(urls),
+            "runtime_mode": "public_demo",
+            "message": "Public demo mode queued source triage and manual-review evidence.",
+        })
 
     job_id = f"job_{int(time.time() * 1000)}"
     progress_queues[job_id] = Queue()
@@ -3124,6 +3124,142 @@ def _run_scrape_job(job_id: str, urls: list, product_name: str, region_meta: dic
         "type": "complete",
         "total_found": len(all_products),
         "total_scraped": len(urls),
+    })
+
+
+def _run_public_demo_triage_job(job_id: str, urls: list, product_name: str, region_meta: dict = None):
+    """Hosted-safe triage job that completes without third-party live fetches."""
+    q = progress_queues[job_id]
+    region_meta = region_meta or {}
+    verification_mode = _normalize_verification_mode(region_meta.get("verification_mode", "balanced"))
+    verification_profile = _verification_profile(verification_mode)
+    region = get_region(
+        region_meta.get("region", "GLOBAL"),
+        region_meta.get("custom_country", ""),
+        region_meta.get("custom_currency", ""),
+    )
+    total = len(urls)
+    q.put({
+        "type": "start",
+        "total": total,
+        "product_name": product_name,
+        "workers": 1,
+        "region": region,
+        "verification_mode": verification_mode,
+        "runtime_mode": "public_demo",
+    })
+
+    failures = []
+    source_comparison = []
+    started = time.time()
+    for index, source in enumerate(urls, start=1):
+        url = source.get("url", "")
+        domain = source.get("domain") or _safe_domain(url)
+        diagnostics = {
+            "protection": "hosted_safe_mode",
+            "retry_result": "not_fetched_public_demo",
+            "recommended_action": (
+                "Open manually for evidence review, or run local power mode for authorized live verification."
+            ),
+        }
+        reason = "Hosted public demo: queued for manual verification instead of live third-party fetch."
+        item = _manual_review_result(
+            url=url,
+            domain=domain,
+            duration=round(time.time() - started, 2),
+            reason=reason,
+            diagnostics=diagnostics,
+            source=source,
+        )
+        item["status"] = "manual_review"
+        item["source_title"] = source.get("title", "")
+        item["source_tier"] = source.get("source_tier", "")
+        failures.append(item)
+        source_comparison.append({
+            "domain": domain,
+            "source": source.get("source", "Catalog"),
+            "country": source.get("country", ""),
+            "region_match": source.get("region_match", ""),
+            "source_tier": source.get("source_tier", ""),
+            "local_confidence": source.get("local_confidence", 0),
+            "scrape_ready": source.get("scrape_ready", True),
+            "status": "manual_review",
+        })
+        q.put({
+            "type": "progress",
+            "current": index,
+            "total": total,
+            "url": url,
+            "domain": domain,
+            "status": "manual_review",
+            "error": "public demo triage",
+            "duration": item["duration"],
+        })
+        time.sleep(0.015)
+
+    manual_review_queue = _build_manual_review_queue(failures)
+    local_count = sum(1 for source in urls if source.get("region_match") == "local")
+    discovery_count = sum(1 for source in urls if source.get("scrape_ready") is False)
+    market_summary = {
+        "total_products": 0,
+        "manual_review_count": len(manual_review_queue),
+        "worker_count": 1,
+        "failure_count": len(failures),
+        "failure_reasons": {"manual_review": len(failures)},
+        "rejection_reasons": {"public demo triage": len(failures)},
+        "region": region,
+        "verification_mode": verification_mode,
+        "verification_label": verification_profile["label"],
+        "runtime_mode": "public_demo",
+        "raw_product_count": 0,
+        "collapsed_duplicates": 0,
+        "display_dedupe_groups": [],
+        "capability_count": len(CAPABILITY_CATALOG),
+        "triage_source_count": total,
+        "local_source_count": local_count,
+        "discovery_source_count": discovery_count,
+        "hosted_safe_mode": True,
+    }
+    market_intel = {
+        "summary": {
+            "source_count": total,
+            "manual_review_count": len(manual_review_queue),
+            "local_source_count": local_count,
+            "discovery_source_count": discovery_count,
+            "runtime_mode": "public_demo",
+        },
+        "source_comparison": source_comparison[:60],
+        "best_deal": None,
+        "price_bands": [],
+    }
+    risk_intel = {
+        "summary": {
+            "review_count": len(manual_review_queue),
+            "high_risk_count": 0,
+            "runtime_mode": "public_demo",
+        },
+        "highest_risk": [],
+    }
+    scrape_results[job_id] = {
+        "product_name": product_name,
+        "products": [],
+        "total_found": 0,
+        "total_scraped": total,
+        "market_summary": market_summary,
+        "market_intel": market_intel,
+        "risk_intel": risk_intel,
+        "manual_review_queue": manual_review_queue,
+        "region": region,
+        "verification_mode": verification_mode,
+        "runtime_mode": "public_demo",
+        "failures": failures,
+        "timestamp": datetime.now().isoformat(),
+    }
+    _trim_job_store(scrape_results)
+    q.put({
+        "type": "complete",
+        "total_found": 0,
+        "total_scraped": total,
     })
 
 
